@@ -1553,11 +1553,20 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 			// 冷却到期后自动恢复再试；当前请求仍切下一个上游重试。
 			// 5xx 真实故障继续走 fastfail 标记（分钟级黑名单），由 probe 恢复。
 			if resp.StatusCode == http.StatusTooManyRequests {
-				if h.needCooldownForUpstream(up.Name) {
+				// cooldown 仅对配置在 proxy.cooldown_upstreams 里的上游生效。
+				// 日志必须与实际行为一致（2026-11-16 实测）：原先无条件打
+				// “cooldown instead of fastfail”，而书生系不在该名单里，从未真冷却过，
+				// 日志却在宣称已冷却——排障时会误以为限流已被抑制，
+				// 实际每个请求仍会挨个白打一遍这些上游。
+				cooled := h.needCooldownForUpstream(up.Name)
+				if cooled {
 					h.markCooldown(up.Name, upstreamModel)
+					h.log.Info("upstream rate limited (429), cooldown instead of fastfail",
+						"upstream", up.Name, "model", upstreamModel)
+				} else {
+					h.log.Info("upstream rate limited (429), failover without cooldown (not in cooldown_upstreams)",
+						"upstream", up.Name, "model", upstreamModel)
 				}
-				h.log.Info("upstream rate limited (429), cooldown instead of fastfail",
-					"upstream", up.Name, "model", upstreamModel)
 				return false, true, fmt.Errorf("upstream rate limited: %s", resp.Status), 0, 0, 0, 0
 			}
 			// 客户端请求本身的问题（模型名不存在/输入超长）：上游只是合法拒绝了该请求，

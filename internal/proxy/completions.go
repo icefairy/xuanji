@@ -242,11 +242,18 @@ func (h *Handler) forwardCompletion(w http.ResponseWriter, r *http.Request, body
 		if shouldRetry {
 			// 429 限流不进 fastfail 黑名单，改走秒级 cooldown（与 chat 链路一致）
 			if resp.StatusCode == http.StatusTooManyRequests {
-				if h.needCooldownForUpstream(up.Name) {
+				// 与 chat 链路口径一致：仅名单内的上游真冷却，日志如实反映是否冷却。
+				// （2026-11-16 实测：无条件打印 “cooldown instead of fastfail” 会让两类上游
+				// 日志相同，而实际一个冷却了、一个没冷却。）
+				cooled := h.needCooldownForUpstream(up.Name)
+				if cooled {
 					h.markCooldown(up.Name, upstreamModel)
+					h.log.Info("completions upstream rate limited (429), cooldown instead of fastfail",
+						"upstream", up.Name, "model", upstreamModel)
+				} else {
+					h.log.Info("completions upstream rate limited (429), failover without cooldown (not in cooldown_upstreams)",
+						"upstream", up.Name, "model", upstreamModel)
 				}
-				h.log.Info("completions upstream rate limited (429), cooldown instead of fastfail",
-					"upstream", up.Name, "model", upstreamModel)
 				return false, true, fmt.Errorf("completions upstream rate limited: %s", resp.Status)
 			}
 			if h.fastFail != nil {
