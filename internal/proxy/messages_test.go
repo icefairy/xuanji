@@ -35,6 +35,16 @@ func TestMergeSystemMessages(t *testing.T) {
 			wantFirst: true,
 		},
 		{
+			// 压缩摘要在客户端被插进历史中间时就是单条 system 不在首位：
+			// 严格上游（vLLM）只认 messages[0]，必须提上来，否则整个请求 400。
+			name:      "单条system在历史中间要提到首位",
+			body:      `{"model":"m1","messages":[{"role":"user","content":"u1"},{"role":"system","content":"摘要"},{"role":"assistant","content":"a1"}]}`,
+			wantChg:   true,
+			wantSys:   1,
+			wantFirst: true,
+			wantText:  "摘要",
+		},
+		{
 			name:    "无system不变",
 			body:    `{"model":"m1","messages":[{"role":"user","content":"hi"}]}`,
 			wantChg: false,

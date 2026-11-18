@@ -13,9 +13,11 @@ import (
 // 多个 system 消息，否则返回 400；合并后按 OpenAI 规范 system 必须位于最前。
 //
 // 规则：
-//   - 无 system 或仅一条 system → 原样返回（changed=false）
-//   - 多条 system 的 content（字符串）按 \n\n 拼接；content 为数组（多模态）
-//     时提取其中 type=text 的 text 片段拼接，其余类型片段丢弃
+//   - 无 system，或仅一条 system 且已在 messages[0] → 原样返回（changed=false）
+//   - 其余情况（多条 system，或单条但夹在历史中间——压缩摘要就是这种）
+//     → 统一合并成一条并提到第一位
+//   - content（字符串）按 \n\n 拼接；content 为数组（多模态）时提取其中
+//     type=text 的 text 片段拼接，其余类型片段丢弃
 //   - 非 system 消息保持原顺序
 //   - messages 不存在/非数组 → 原样返回
 func MergeSystemMessages(body []byte) ([]byte, bool) {
@@ -39,8 +41,12 @@ func MergeSystemMessages(body []byte) ([]byte, bool) {
 			rest = append(rest, m.Value())
 		}
 	}
-	if len(sysParts) <= 1 {
-		// 无 system 或仅一条 system：无需合并
+	if len(sysParts) == 0 {
+		// 没有可用 system 文本（缺失 content / 全是空串）：不动
+		return body, false
+	}
+	// 单条且已经在首位：合规，原样透传
+	if len(sysParts) == 1 && arr[0].Get("role").String() == "system" {
 		return body, false
 	}
 
