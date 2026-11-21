@@ -1495,13 +1495,44 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 
 	switch {
 	case stream && resp.StatusCode >= 200 && resp.StatusCode < 300:
+		// ★ 200 包装错误预检：ocapi 类反代把错误（免费额度耗尽等）
+		//   包成 200 + SSE 首事件 {"error":{...}}。不识别会当成功
+		//   透传且不 failover（客户端拿到空/错误内容，其余有额度的
+		//   上游被白白跳过）。首事件是 error 即视为上游失败——
+		//   此时客户端尚未收到任何字节，切换安全：
+		//   free_limit → 429 语义（冷却+切换），其它 → 5xx 语义（fastfail+切换）。
+		br := bufio.NewReader(resp.Body)
+		payload, isErr, consumed := peekSSEFirstEvent(br)
+		if isErr {
+			if isFreeLimitPayload(payload) {
+				if h.needCooldownForUpstream(up.Name) {
+					h.markCooldown(up.Name, upstreamModel)
+				}
+				h.log.Info("upstream 200-wrapped rate limit (SSE error event), failover",
+					"upstream", up.Name, "model", upstreamModel,
+					"detail", truncateLogStr(payload, 160))
+				return false, true, fmt.Errorf("upstream rate limited (200-wrapped SSE error): %s",
+					truncateLogStr(payload, 120)), 0, 0, 0, 0
+			}
+			detail := summarizeUpstreamError([]byte(payload))
+			h.log.Warn("upstream 200-wrapped error (SSE error event), failover",
+				"upstream", up.Name, "model", upstreamModel,
+				"detail", truncateLogStr(payload, 160))
+			if h.fastFail != nil {
+				h.fastFail.MarkFailedWithReason(up.Name, upstreamModel,
+					fmt.Sprintf("200-wrapped SSE error=%s", truncateLogStr(payload, 200)))
+			}
+			return false, true, retryableUpstreamError("upstream error", resp, detail), 0, 0, 0, 0
+		}
 		// 流式一旦开始输出就不再切换，避免客户端收到半截流
 		// 上游 2xx 即成功开始响应，必须清除 fastfail 黑名单
 		// 否则后续流式请求一直跳不过冷却期，导致 free 层被永久跳过
 		if h.fastFail != nil {
 			h.fastFail.MarkSuccess(up.Name, upstreamModel)
 		}
-		streamInterrupted, ttftMS, streamErr = h.streamCopy(w, resp, body, model, &promptTokens, &completionTokens, &promptCacheHitTokens, &promptCacheMissTokens, start, &thinkingTokens, &thinkingEmbedded)
+		// 回填窥探消耗的字节（含首个实质事件），scanner 从 br 读剩余流
+		src := io.MultiReader(bytes.NewReader(consumed), br)
+		streamInterrupted, ttftMS, streamErr = h.streamCopyWith(w, resp, src, body, model, &promptTokens, &completionTokens, &promptCacheHitTokens, &promptCacheMissTokens, start, &thinkingTokens, &thinkingEmbedded, false)
 		normalizeThinking(&thinkingEmbedded, &thinkingTokens, &completionTokens, &billingCompletion)
 		return true, false, nil, promptTokens, completionTokens, promptCacheHitTokens, promptCacheMissTokens
 	case resp.StatusCode >= 400:
@@ -1620,6 +1651,22 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 				h.fastFail.MarkFailedWithReason(up.Name, upstreamModel, "empty completion")
 			}
 			return false, true, fmt.Errorf("empty completion (thinking truncated?)"), 0, 0, 0, 0
+		}
+		// ocapi 类上游的两种 200 包装错误：
+		//   a) content 本身就是错误文案（Free usage limit...）；
+		//   b) stop 空内容（错误事件聚合后的空响应）。
+		// 都视为上游失败切下一个（这些判定只对 ocapi/opencode 类上游启用，
+		// 正常上游的空回复模型行为不做 failover）。
+		if (opencodeUp || strings.HasPrefix(up.Name, "ocapi")) &&
+			(wrappedErrorContent(respBody) || isEmptyStopCompletion(respBody)) {
+			detail := summarizeUpstreamError(respBody)
+			h.log.Warn("upstream 200-wrapped error body, failover",
+				"upstream", up.Name, "model", upstreamModel,
+				"detail", truncateLogStr(detail, 160))
+			if h.fastFail != nil {
+				h.fastFail.MarkFailedWithReason(up.Name, upstreamModel, "200-wrapped error body")
+			}
+			return false, true, retryableUpstreamError("upstream error (200-wrapped body)", resp, detail), 0, 0, 0, 0
 		}
 		// 优先解析上游返回的 usage；缺失时用 tokenizer 估算
 		if !parseUsage(respBody, &promptTokens, &completionTokens, &promptCacheHitTokens, &promptCacheMissTokens, &thinkingTokens, &thinkingEmbedded) && h.tokenizer != nil {
@@ -1921,7 +1968,7 @@ func extractMessages(body []byte) []map[string]string {
 // reqBody 为客户端原始请求体，仅在上游没返回 usage 时用于本地估算 prompt token。
 // reqModel 为客户端请求的模型名（估算时保留调用方语义）。
 func (h *Handler) streamCopy(w http.ResponseWriter, resp *http.Response, reqBody []byte, reqModel string, promptTokens, completionTokens, promptCacheHit, promptCacheMiss *int64, start time.Time, thinkingTokens *int64, thinkingEmbedded *bool) (interrupted bool, ttftMS int64, readErr error) {
-	return h.streamCopyWith(w, resp, reqBody, reqModel, promptTokens, completionTokens, promptCacheHit, promptCacheMiss, start, thinkingTokens, thinkingEmbedded, false)
+	return h.streamCopyWith(w, resp, nil, reqBody, reqModel, promptTokens, completionTokens, promptCacheHit, promptCacheMiss, start, thinkingTokens, thinkingEmbedded, false)
 }
 
 // streamCopyWith 是 streamCopy 的可参数化版本。
@@ -1929,12 +1976,17 @@ func (h *Handler) streamCopy(w http.ResponseWriter, resp *http.Response, reqBody
 // normalizeFR：是否把片内 finish_reason 归一化为 OpenAI 标准值。
 // 仅对部分官方网关为 true——它们会漏出 Anthropic 语义的
 // end_turn，而普通上游没有这个问题，不该在热路径上多付判定代价。
-func (h *Handler) streamCopyWith(w http.ResponseWriter, resp *http.Response, reqBody []byte, reqModel string, promptTokens, completionTokens, promptCacheHit, promptCacheMiss *int64, start time.Time, thinkingTokens *int64, thinkingEmbedded *bool, normalizeFR bool) (interrupted bool, ttftMS int64, readErr error) {
+// src 为 nil 时读 resp.Body；非 nil 时用调用方预读的 io.Reader
+// （peekSSEHead 的 bufio.Reader，含其预取缓冲，保证窥探过的行不丢）
+func (h *Handler) streamCopyWith(w http.ResponseWriter, resp *http.Response, src io.Reader, reqBody []byte, reqModel string, promptTokens, completionTokens, promptCacheHit, promptCacheMiss *int64, start time.Time, thinkingTokens *int64, thinkingEmbedded *bool, normalizeFR bool) (interrupted bool, ttftMS int64, readErr error) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(resp.StatusCode)
-	scanner := bufio.NewScanner(resp.Body)
+	if src == nil {
+		src = resp.Body
+	}
+	scanner := bufio.NewScanner(src)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	// thinking 模式 reasoning_content 缓存：累积 delta 分片，关联 tool_call_id；
 	// 流结束（[DONE] 或 EOF）时写入最终完整内容（tool_calls 之后可能还有 reasoning 分片）。
