@@ -138,6 +138,21 @@ func TestIsClientRequestError(t *testing.T) {
 			want:   true,
 		},
 		{
+			// 2026-11-22 实测 ocapi 系（4 个免费后端，共 8 次 400）：客户端请求带了 tools，
+			// 而 opencode 免费后端不支持外部工具定义。上游原文：
+			//   message="opencode 免费后端不支持外部工具定义 (tools)，请切换支持 function calling 的上游"
+			//   type=tools_unsupported
+			// 判据（与 11133/11148 同口径）：
+			//   - 同一批 ocapi 上游当天有 47 次 200，服务正常
+			//   - 上游自己就写明「请切换支持 function calling 的上游」—— 说的是能力不匹配
+			// 不归入本表的后果：客户端带 tools 打一次，4 个 ocapi 上游全被 mark_failed，
+			// 6 次就足以把健康的免费后端打成 degraded/dead。
+			name:   "ocapi tools_unsupported 免费后端不支持 tool 定义（2026-11-22 实测）",
+			status: http.StatusBadRequest,
+			body:   `{"error":{"message":"opencode 免费后端不支持外部工具定义 (tools)，请切换支持 function calling 的上游","type":"tools_unsupported"}}`,
+			want:   true,
+		},
+		{
 			// code=11148：客户端会话的 tool_call / tool_result 配对不上（如 assistant
 			// 带 tool_calls 而缺对应的 role=tool，或 tool_call_id 对不上）。
 			// 证：历史上真实客户端 192.168.1.10 在 2026-10-15 / 10-16 连续触发（每次 3 条一组，

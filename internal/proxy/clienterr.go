@@ -115,6 +115,22 @@ var clientErrReasons = []string{
 	// 会误伤鉴权/配额等其他错误（而且那些本应由上面的状态码开关先排掉）。
 	"the request parameters were rejected by the model provider",
 	"invalid request parameters",
+	// 上游不支持客户端请求里带的能力（免费后端不支持 tool 定义）。
+	//
+	// 2026-11-22 实测 ocapi 系（4 个 opencode 免费后端，共 8 次 400）：
+	//   message="opencode 免费后端不支持外部工具定义 (tools)，请切换支持 function calling 的上游"
+	//   type=tools_unsupported
+	//
+	// 判据（与 11133/11148 同口径）：
+	//   - 同一批 ocapi 上游当天有 47 次 200，服务本身正常
+	//   - 上游自己就写明「请切换支持 function calling 的上游」——这是能力不匹配，非故障
+	//
+	// 不归入本表的后果：客户端只要带一次 tools，4 个 ocapi 上游全被 mark_failed，
+	// 6 次就足以把健康的免费后端打成 degraded/dead。
+	//
+	// 注意：这里取的是上游自己给的**具体** type/文案，不是通用外壳。
+	"tools_unsupported",
+	"不支持外部工具定义",
 	// code=11148（与 11133 同一套后端）：客户端会话的 tool_call / tool_result 配对不上
 	// （assistant 带 tool_calls 但缺对应的 role=tool，或 tool 的 tool_call_id 对不上）。
 	//
