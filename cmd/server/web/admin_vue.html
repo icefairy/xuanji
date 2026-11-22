@@ -12,113 +12,188 @@
     <title>璇玑网关</title>
     <link rel="icon" type="image/svg+xml" href="/web/favicon.svg" />
     <style>
+      :root {
+        --paper: #f4f2ee;
+        --surface: #ffffff;
+        --surface-2: #faf8f4;
+        --surface-3: #f2efe9;
+        --line: #e5e0d8;
+        --line-2: #d5cfc4;
+        --ink: #191713;
+        --ink-2: #45403a;
+        --ink-3: #6f6860;
+        --ink-4: #a29b92;
+        --accent: #9c4a18;
+        --accent-2: #833c13;
+        --accent-tint: #f6ece4;
+        --ok: #2f6b46;
+        --ok-tint: #e9f1ea;
+        --warn: #8a6412;
+        --warn-tint: #f7f0df;
+        --bad: #a03a30;
+        --bad-tint: #f8eae8;
+        --sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+        --mono:
+          ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas,
+          "Liberation Mono", monospace;
+        --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+      }
       * {
         margin: 0;
         padding: 0;
         box-sizing: border-box;
       }
       body {
-        font-family:
-          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        background: #f5f7fa;
+        font-family: var(--sans);
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 13px;
+        line-height: 1.55;
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font-family: inherit;
+        font-size: inherit;
+        color: inherit;
+      }
+      a {
+        color: var(--accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       #app {
-        max-width: 1400px;
+        max-width: 1360px;
         margin: 0 auto;
-        padding: 16px;
+        padding: 20px 28px 48px;
       }
+      /* ---- 顶栏 ---- */
       .header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 16px;
+        gap: 16px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--line);
       }
       .header h1 {
-        font-size: 20px;
-        color: #303133;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 17px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        color: var(--ink);
+      }
+      .brand-mark {
+        display: inline-flex;
+        width: 20px;
+        height: 20px;
+        color: var(--accent);
+        flex: none;
+      }
+      .brand-mark svg {
+        width: 100%;
+        height: 100%;
       }
       .build-date {
-        font-size: 12px;
-        font-weight: normal;
-        color: #909399;
-        margin-left: 6px;
-        vertical-align: middle;
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--ink-4);
+        margin-left: 2px;
       }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      /* ---- 计费时段说明 ---- */
       .peak-hint {
-        margin: -8px 0 12px;
-        padding: 6px 12px;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin: 0;
+        padding: 10px 0 0;
         font-size: 12px;
         line-height: 1.6;
-        color: #8a6d3b;
-        background: #fdf6ec;
-        border: 1px solid #faecd8;
-        border-radius: 6px;
+        color: var(--ink-3);
+        background: none;
+        border: 0;
       }
-      .tab-btn {
-        padding: 8px 16px;
-        border: none;
-        background: transparent;
-        cursor: pointer;
-        border-radius: 6px;
-        font-size: 14px;
-        color: #606266;
+      .peak-hint svg {
+        width: 13px;
+        height: 13px;
+        margin-top: 3px;
+        color: var(--ink-4);
+        flex: none;
       }
-      .tab-btn.active {
-        background: #409eff;
-        color: #fff;
-      }
-      .tab-content {
-        background: #fff;
-        border-radius: 8px;
-        padding: 16px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-      }
-      /* 二级分组导航（悬浮窗模式：二级菜单默认隐藏，鼠标悬浮一级菜单才浮出） */
+      /* ---- 一级导航 ---- */
       .group-nav {
         display: flex;
         align-items: center;
-        gap: 4px;
-        margin-bottom: 12px;
-        background: #fff;
-        border-radius: 8px;
-        padding: 4px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+        gap: 2px;
+        margin: 10px 0 0;
+        padding: 0;
+        background: none;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0;
+        box-shadow: none;
         flex-wrap: wrap;
       }
       .nav-item {
         position: relative;
       }
       .group-btn {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 7px 14px;
+        gap: 5px;
+        height: 38px;
+        padding: 0 12px;
         border: none;
         background: transparent;
         cursor: pointer;
-        border-radius: 6px;
+        border-radius: 0;
         font-size: 13px;
-        font-weight: 500;
-        color: #606266;
+        font-weight: 400;
+        color: var(--ink-2);
         white-space: nowrap;
+        position: relative;
+        transition: color 0.15s var(--ease);
       }
       .nav-item.active > .group-btn {
-        background: #409eff;
-        color: #fff;
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .nav-item.active > .group-btn::after {
+        content: "";
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: -1px;
+        height: 2px;
+        background: var(--accent);
       }
       .nav-item > .group-btn:hover {
-        background: #f0f2f5;
-        color: #409eff;
+        background: transparent;
+        color: var(--ink);
       }
       .nav-item.active > .group-btn:hover {
-        background: #409eff;
-        color: #fff;
+        background: transparent;
+        color: var(--ink);
       }
       .caret {
         fill: currentColor;
-        opacity: 0.65;
+        opacity: 0.45;
       }
-      /* 悬浮窗本体：默认不占位、不可见 */
       .dropdown {
         position: absolute;
         top: 100%;
@@ -128,76 +203,95 @@
         display: none;
         flex-direction: column;
         padding: 4px;
-        margin-top: 4px;
-        background: #fff;
+        margin-top: 6px;
+        background: var(--surface);
         border-radius: 8px;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-        border: 1px solid #ebeef5;
+        border: 1px solid var(--line);
+        box-shadow: 0 10px 28px rgba(28, 24, 18, 0.1);
       }
       .dropdown.open {
         display: flex;
       }
       .sub-item {
-        padding: 8px 12px;
+        padding: 6px 10px;
         border: none;
         background: transparent;
         cursor: pointer;
-        border-radius: 6px;
-        font-size: 13px;
-        color: #606266;
+        border-radius: 4px;
+        font-size: 12.5px;
+        color: var(--ink-2);
         text-align: left;
         white-space: nowrap;
+        transition:
+          background-color 0.15s var(--ease),
+          color 0.15s var(--ease);
       }
       .sub-item:hover {
-        background: #f5f7fa;
-        color: #409eff;
+        background: var(--surface-3);
+        color: var(--ink);
       }
       .sub-item.active {
-        background: #ecf5ff;
-        color: #409eff;
-        font-weight: 600;
+        background: var(--surface-3);
+        color: var(--ink);
+        font-weight: 500;
       }
-      /* 触屏设备：无 hover，靠点击展开（.dropdown.open 由 JS 控制） */
-      /* 对话调试 */
+      /* ---- 页签容器 ---- */
+      .tab-content {
+        background: none;
+        border-radius: 0;
+        padding: 20px 0 0;
+        box-shadow: none;
+        animation: content-in 0.18s var(--ease) both;
+      }
+      @keyframes content-in {
+        from {
+          opacity: 0;
+          transform: translateY(3px);
+        }
+      }
+      /* ---- 对话调试 ---- */
       .chat-bar {
         display: flex;
         flex-wrap: wrap;
         gap: 8px 16px;
         align-items: center;
         padding: 10px 12px;
-        background: #fafafa;
-        border-radius: 6px;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
         margin-bottom: 12px;
         font-size: 13px;
       }
       .chat-bar label {
-        color: #606266;
+        color: var(--ink-3);
         margin-right: 4px;
       }
       .chat-bar input[type="number"] {
         width: 76px;
         padding: 3px 6px;
-        border: 1px solid #dcdfe6;
+        border: 1px solid var(--line-2);
         border-radius: 4px;
+        background: #fff;
       }
       .chat-bar select {
         padding: 3px 6px;
-        border: 1px solid #dcdfe6;
+        border: 1px solid var(--line-2);
         border-radius: 4px;
+        background: #fff;
         min-width: 180px;
       }
       .chat-list {
         max-height: 56vh;
         overflow-y: auto;
-        border: 1px solid #ebeef5;
-        border-radius: 6px;
-        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px;
         margin-bottom: 12px;
-        background: #fcfcfc;
+        background: var(--surface);
       }
       .chat-msg {
         display: flex;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
       .chat-msg .bubble {
         max-width: 78%;
@@ -212,7 +306,7 @@
         justify-content: flex-end;
       }
       .chat-msg.user .bubble {
-        background: #409eff;
+        background: var(--accent);
         color: #fff;
         border-top-right-radius: 2px;
       }
@@ -220,14 +314,14 @@
         justify-content: flex-start;
       }
       .chat-msg.assistant .bubble {
-        background: #f0f2f5;
-        color: #303133;
+        background: var(--surface-3);
+        color: var(--ink);
         border-top-left-radius: 2px;
       }
       .chat-msg.error .bubble {
-        background: #fef0f0;
-        color: #f56c6c;
-        border: 1px solid #fbc4c4;
+        background: var(--bad-tint);
+        color: var(--bad);
+        border: 1px solid #e6c6c0;
       }
       .chat-msg .thumbs {
         display: flex;
@@ -243,8 +337,9 @@
         border: 1px solid rgba(255, 255, 255, 0.35);
       }
       .chat-msg .routing {
-        font-size: 12px;
-        color: #909399;
+        font-size: 11px;
+        font-family: var(--mono);
+        color: var(--ink-4);
         margin-top: 6px;
         line-height: 1.5;
       }
@@ -259,7 +354,7 @@
         min-height: 52px;
         max-height: 140px;
         padding: 8px 10px;
-        border: 1px solid #dcdfe6;
+        border: 1px solid var(--line-2);
         border-radius: 6px;
         font-size: 13px;
         font-family: inherit;
@@ -278,7 +373,7 @@
         height: 64px;
         object-fit: cover;
         border-radius: 6px;
-        border: 1px solid #dcdfe6;
+        border: 1px solid var(--line-2);
       }
       .chat-preview .thumb .rm {
         position: absolute;
@@ -289,12 +384,13 @@
         line-height: 16px;
         text-align: center;
         border-radius: 50%;
-        background: #f56c6c;
+        background: var(--bad);
         color: #fff;
         font-size: 11px;
         cursor: pointer;
         border: none;
       }
+      /* ---- 表格 ---- */
       table {
         width: 100%;
         border-collapse: collapse;
@@ -303,270 +399,566 @@
       }
       th,
       td {
-        padding: 8px 10px;
+        padding: 9px 12px;
         text-align: left;
-        border-bottom: 1px solid #ebeef5;
         word-break: break-all;
         white-space: normal;
         overflow-wrap: break-word;
       }
       th {
-        background: #fafafa;
-        color: #909399;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        background: transparent;
+        color: var(--ink-4);
         font-weight: 500;
+        font-size: 11px;
+        letter-spacing: 0.02em;
+        border-bottom: 1px solid var(--line-2);
       }
       td {
-        color: #606266;
+        color: var(--ink-2);
+        border-bottom: 1px solid var(--line);
+        vertical-align: middle;
       }
       tr:hover td {
-        background: #f5f7fa;
+        background: rgba(28, 24, 18, 0.025);
       }
+      .stats-table th:nth-child(n + 3),
+      .stats-table td:nth-child(n + 3) {
+        text-align: right;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .stats-table td:first-child {
+        color: var(--ink);
+      }
+      .table-panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .table-panel th:first-child,
+      .table-panel td:first-child {
+        padding-left: 18px;
+      }
+      .table-panel th:last-child,
+      .table-panel td:last-child {
+        padding-right: 18px;
+      }
+      /* ---- 按钮 ---- */
       .btn {
-        padding: 4px 10px;
-        border: none;
-        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line-2);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ink-2);
         cursor: pointer;
         font-size: 12px;
-        background: #ecf5ff;
-        color: #409eff;
+        white-space: nowrap;
+        transition:
+          background-color 0.15s var(--ease),
+          border-color 0.15s var(--ease),
+          color 0.15s var(--ease);
       }
       .btn:hover {
-        background: #409eff;
-        color: #fff;
+        background: var(--surface);
+        border-color: var(--ink-4);
+        color: var(--ink);
       }
-      .btn-danger {
-        background: #fef0f0;
-        color: #f56c6c;
-      }
-      .btn-danger:hover {
-        background: #f56c6c;
-        color: #fff;
-      }
-      .btn[disabled] {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-      .btn[disabled]:hover {
-        background: #ecf5ff;
-        color: #409eff;
-      }
-      .btn-danger[disabled]:hover {
-        background: #fef0f0;
-        color: #f56c6c;
+      .btn:active {
+        transform: translateY(1px);
       }
       .btn-primary {
-        background: #409eff;
+        background: var(--accent);
+        border-color: var(--accent);
         color: #fff;
       }
       .btn-primary:hover {
-        background: #337ecc;
+        background: var(--accent-2);
+        border-color: var(--accent-2);
+        color: #fff;
       }
+      .btn-danger {
+        border-color: #dcc3bd;
+        color: var(--bad);
+        background: transparent;
+      }
+      .btn-danger:hover {
+        background: var(--bad-tint);
+        border-color: var(--bad);
+        color: var(--bad);
+      }
+      .btn[disabled],
+      .btn[disabled]:hover {
+        opacity: 0.45;
+        cursor: not-allowed;
+        background: transparent;
+        border-color: var(--line);
+        color: var(--ink-4);
+      }
+      .btn-primary[disabled],
+      .btn-primary[disabled]:hover {
+        background: #cbb7ab;
+        border-color: #cbb7ab;
+        color: #fff;
+      }
+      .btn-danger[disabled],
+      .btn-danger[disabled]:hover {
+        background: transparent;
+        border-color: var(--line);
+        color: var(--ink-4);
+      }
+      /* ---- 状态 ---- */
       .badge {
-        display: inline-block;
-        padding: 2px 6px;
-        border-radius: 4px;
-        font-size: 11px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        border-radius: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        background: none;
+        color: var(--ink-3);
+      }
+      .badge::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        flex: none;
       }
       .badge-green {
-        background: #f0f9eb;
-        color: #67c23a;
+        background: none;
+        color: var(--ok);
       }
       .badge-orange {
-        background: #fdf6ec;
-        color: #e6a23c;
+        background: none;
+        color: var(--warn);
       }
       .badge-red {
-        background: #fef0f0;
-        color: #f56c6c;
+        background: none;
+        color: var(--bad);
       }
       .badge-blue {
-        background: #ecf5ff;
-        color: #409eff;
+        background: none;
+        color: var(--accent);
       }
       .badge-gray {
-        background: #f4f4f5;
-        color: #909399;
+        background: none;
+        color: var(--ink-4);
       }
-      /* 规则列表上游状态着色：绿=正常，红=黑名单/禁用/不可用，橙=降级，灰=未知 */
       .rule-upstream {
-        display: inline-block;
-        padding: 2px 8px;
-        margin: 2px 4px 2px 0;
-        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0;
+        margin: 0 12px 0 0;
+        border-radius: 0;
+        border: 0;
+        background: none;
         font-size: 12px;
-        border: 1px solid transparent;
+      }
+      .rule-upstream::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        flex: none;
       }
       .rule-upstream-ok {
-        background: #f0f9eb;
-        color: #67c23a;
-        border-color: #b7eb8f;
+        color: var(--ok);
       }
-      .rule-upstream-bad {
-        background: #fef0f0;
-        color: #f56c6c;
-        border-color: #fbc4c4;
+      .rule-upstream-bad,
+      .rule-upstream-disabled {
+        color: var(--bad);
       }
       .rule-upstream-disabled {
-        background: #fef0f0;
-        color: #f56c6c;
-        border-color: #fbc4c4;
         text-decoration: line-through;
       }
       .rule-upstream-degraded {
-        background: #fdf6ec;
-        color: #e6a23c;
-        border-color: #f5d98e;
+        color: var(--warn);
       }
       .rule-upstream-unknown {
-        background: #f4f4f5;
-        color: #909399;
-        border-color: #dcdfe6;
+        color: var(--ink-4);
       }
+      /* ---- 统计读数条 ---- */
       .metrics {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 12px;
-        margin-bottom: 16px;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 0;
+        margin: 0 0 24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
       }
       .metric-card {
-        background: #fff;
-        border-radius: 8px;
-        padding: 16px;
-        text-align: center;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+        background: none;
+        border-radius: 0;
+        padding: 16px 20px;
+        text-align: left;
+        box-shadow: none;
+        border-left: 1px solid var(--line);
+      }
+      .metric-card:first-child {
+        border-left: 0;
+        padding-left: 0;
       }
       .metric-card .num {
-        font-size: 28px;
-        font-weight: 600;
-        color: #409eff;
+        font-family: var(--mono);
+        font-size: 26px;
+        font-weight: 500;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        color: var(--ink);
       }
       .metric-card .label {
+        font-size: 12px;
+        color: var(--ink-3);
+        margin-top: 6px;
+      }
+      /* ---- 工具条 ---- */
+      .metrics-toolbar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+      }
+      .metrics-toolbar .spacer {
+        margin-left: auto;
+      }
+      .range-select {
+        height: 28px;
+        padding: 0 26px 0 10px;
+        border: 1px solid var(--line-2);
+        border-radius: 6px;
+        background-color: var(--surface);
+        background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236f6860'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 9px center;
+        appearance: none;
+        color: var(--ink-2);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      /* ---- 图表面板 ---- */
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px 18px 12px;
+        margin-bottom: 20px;
+      }
+      .panel-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 8px;
+      }
+      .panel-title {
         font-size: 13px;
-        color: #909399;
-        margin-top: 4px;
+        font-weight: 500;
+        color: var(--ink);
+      }
+      .panel-meta {
+        font-size: 11px;
+        font-family: var(--mono);
+        color: var(--ink-4);
+      }
+      .chart-note {
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--ink-4);
+      }
+      .chart-note .k {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .chart-note .swatch {
+        width: 14px;
+        height: 8px;
+        border-radius: 2px;
+        background: #f1e8de;
+      }
+      .chart-note .line-key {
+        width: 14px;
+        height: 2px;
+        background: var(--accent);
+      }
+      .section-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 0 10px;
+      }
+      .section-head h2 {
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .section-head .meta {
+        font-size: 11px;
+        font-family: var(--mono);
+        color: var(--ink-4);
       }
       .ops {
         display: flex;
-        gap: 4px;
+        gap: 6px;
         flex-wrap: wrap;
       }
+      /* ---- 弹窗与表单 ---- */
       .modal {
         position: fixed;
         top: 0;
         left: 0;
         width: 100%;
         height: 100%;
-        background: rgba(0, 0, 0, 0.4);
+        background: rgba(25, 23, 19, 0.35);
         display: flex;
         align-items: center;
         justify-content: center;
         z-index: 1000;
       }
       .modal-content {
-        background: #fff;
-        border-radius: 8px;
-        padding: 20px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px 22px;
         width: 90%;
         max-width: 500px;
         max-height: 80vh;
         overflow-y: auto;
+        box-shadow: 0 24px 60px rgba(25, 23, 19, 0.18);
       }
       .modal-content h3 {
         margin-bottom: 16px;
-        font-size: 16px;
+        font-size: 15px;
+        font-weight: 500;
       }
       .form-group {
         margin-bottom: 12px;
       }
       .form-group label {
         display: block;
-        font-size: 13px;
-        color: #606266;
-        margin-bottom: 4px;
+        font-size: 12px;
+        color: var(--ink-3);
+        margin-bottom: 6px;
       }
       .form-group input,
       .form-group select,
       .form-group textarea {
         width: 100%;
-        padding: 6px 10px;
-        border: 1px solid #dcdfe6;
-        border-radius: 4px;
+        padding: 7px 10px;
+        border: 1px solid var(--line-2);
+        border-radius: 6px;
         font-size: 13px;
+        background: var(--surface);
+        color: var(--ink);
+        transition:
+          border-color 0.15s var(--ease),
+          box-shadow 0.15s var(--ease);
+      }
+      .form-group input:focus,
+      .form-group select:focus,
+      .form-group textarea:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(156, 74, 24, 0.12);
       }
       .modal-footer {
         display: flex;
         justify-content: flex-end;
         gap: 8px;
-        margin-top: 16px;
+        margin-top: 20px;
       }
-      @media (max-width: 768px) {
-        #app {
-          padding: 8px;
-        }
-        .metrics {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .tab-btn {
-          padding: 6px 10px;
-          font-size: 12px;
-        }
-      }
-      /* 登录遮罩 */
-      /* v-cloak: Vue 未加载时隐藏整个应用，防止模板语法闪烁 */
-      [v-cloak] {
-        display: none !important;
-      }
+      /* ---- 登录 ---- */
       #login-overlay {
         position: fixed;
         top: 0;
         left: 0;
         width: 100%;
         height: 100%;
-        background: rgba(15, 23, 42, 0.92);
+        background: var(--paper);
         z-index: 9999;
         display: flex;
         align-items: center;
         justify-content: center;
+        padding: 24px;
       }
       .login-box {
-        background: #fff;
+        background: var(--surface);
+        border: 1px solid var(--line);
         border-radius: 12px;
         padding: 32px 28px;
-        width: 90%;
+        width: 100%;
         max-width: 340px;
-        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        box-shadow: 0 18px 48px rgba(28, 24, 18, 0.08);
       }
       .login-box h2 {
-        text-align: center;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
         margin-bottom: 4px;
-        font-size: 20px;
-        color: #303133;
+        font-size: 17px;
+        font-weight: 500;
+        color: var(--ink);
       }
       .login-sub {
         text-align: center;
-        color: #909399;
-        font-size: 13px;
-        margin-bottom: 20px;
+        color: var(--ink-3);
+        font-size: 12px;
+        margin-bottom: 22px;
       }
       .login-box .form-group label {
-        font-size: 13px;
-        color: #606266;
-        margin-bottom: 4px;
-        display: block;
+        font-size: 12px;
+        color: var(--ink-3);
+        margin-bottom: 6px;
       }
       .login-box .form-group input {
         width: 100%;
-        padding: 9px 12px;
-        border: 1px solid #dcdfe6;
+        height: 34px;
+        padding: 0 10px;
+        border: 1px solid var(--line-2);
         border-radius: 6px;
-        font-size: 14px;
+        font-size: 13px;
+        background: var(--surface);
         box-sizing: border-box;
       }
       .login-box .form-group input:focus {
         outline: none;
-        border-color: #409eff;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px rgba(156, 74, 24, 0.12);
       }
-    </style>
+      
+      .info-note {
+        color: var(--ink-3);
+        font-size: 12px;
+        line-height: 1.6;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin-bottom: 16px;
+      }
+      .info-note b {
+        color: var(--ink-2);
+        font-weight: 500;
+      }
+      td input[type="number"],
+      td input[type="text"],
+      td select {
+        height: 26px;
+        padding: 0 6px;
+        border: 1px solid var(--line-2);
+        border-radius: 4px;
+        background: #fff;
+        font-size: 12px;
+      }
+      td .btn-primary {
+        background: transparent;
+        border-color: var(--line-2);
+        color: var(--ink-2);
+      }
+      td .btn-primary:hover {
+        background: var(--surface-2);
+        border-color: var(--ink-4);
+        color: var(--ink);
+      }
+      input[type="checkbox"],
+      input[type="radio"] {
+        accent-color: var(--accent);
+        width: 13px;
+        height: 13px;
+      }
+      .table-scroll {
+        overflow-x: auto;
+      }
+      .logs-table {
+        min-width: 1240px;
+        table-layout: auto;
+      }
+      .logs-table th,
+      .logs-table td {
+        white-space: nowrap;
+      }
+      .muted {
+        color: var(--ink-4);
+      }
+      .row-name .disclose {
+        margin-left: 6px;
+        color: var(--ink-4);
+        font-size: 10px;
+      }
+      .stats-table th:first-child,
+      .stats-table td:first-child {
+        width: 168px;
+      }
+      .num2 th:nth-child(n + 2),
+      .num2 td:nth-child(n + 2) {
+        text-align: right;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .stats-table th:nth-child(2),
+      .stats-table td:nth-child(2) {
+        width: 88px;
+      }
+@media (max-width: 768px) {
+        #app {
+          padding: 12px 12px 32px;
+        }
+        .metrics {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .metric-card {
+          padding: 12px;
+        }
+        .metric-card .num {
+          font-size: 22px;
+        }
+        .group-btn {
+          height: 34px;
+          padding: 0 8px;
+          font-size: 12px;
+        }
+        .tab-btn {
+          padding: 6px 10px;
+          font-size: 12px;
+        }
+      }
+
+      @media (max-width: 768px) {
+        .metric-card:nth-child(odd) {
+          border-left: 0;
+          padding-left: 0;
+        }
+        .metric-card:last-child {
+          grid-column: 1 / -1;
+          border-left: 0;
+          padding-left: 0;
+          border-top: 1px solid var(--line);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+</style>
     <script src="/web/echarts.min.js"></script>
   </head>
   <body>
@@ -574,7 +966,7 @@
       <!-- 登录遮罩（必须在 #app 内，Vue 才能渲染） -->
       <div id="login-overlay" v-if="!token">
         <div class="login-box">
-          <h2>⚙️ 璇玑网关</h2>
+          <h2><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><polyline points="4.5,14 8.2,9.6 11.8,10.6 15.5,5.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"></polyline><circle cx="4.5" cy="14" r="1.3" fill="currentColor"></circle><circle cx="8.2" cy="9.6" r="1" fill="currentColor"></circle><circle cx="11.8" cy="10.6" r="1" fill="currentColor"></circle><circle cx="15.5" cy="5.8" r="1.6" fill="currentColor"></circle></svg></span>璇玑网关</h2>
           <p class="login-sub">管理端登录</p>
           <form @submit.prevent="doLogin">
             <div class="form-group">
@@ -599,36 +991,37 @@
               />
             </div>
             <div
-              style="color: red; font-size: 13px; margin-bottom: 8px"
+              style="color: #a03a30; font-size: 12px; margin-bottom: 10px"
               v-if="loginError"
             >
               {{ loginError }}
             </div>
             <button
               class="btn btn-primary"
-              style="width: 100%; padding: 8px"
+              style="width: 100%; height: 34px; font-size: 13px; margin-top: 4px"
               type="button"
               @click="doLogin"
               :disabled="loginLoading"
             >
-              {{ loginLoading ? '登录中...' : '登 录' }}
+              {{ loginLoading ? '登录中…' : '登录' }}
             </button>
           </form>
         </div>
       </div>
 
       <div class="header">
-        <h1>⚙️ 璇玑网关 <span class="build-date">{{ buildDate }}</span></h1>
-        <span style="display: flex; align-items: center; gap: 8px">
+        <h1><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none"><polyline points="4.5,14 8.2,9.6 11.8,10.6 15.5,5.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"></polyline><circle cx="4.5" cy="14" r="1.3" fill="currentColor"></circle><circle cx="8.2" cy="9.6" r="1" fill="currentColor"></circle><circle cx="11.8" cy="10.6" r="1" fill="currentColor"></circle><circle cx="15.5" cy="5.8" r="1.6" fill="currentColor"></circle></svg></span>璇玑网关 <span class="build-date">{{ buildDate }}</span></h1>
+        <div class="header-actions">
           <span class="badge" :class="token ? 'badge-green' : 'badge-red'"
             >{{ token ? '已登录' : '未登录' }}</span
           >
           <button v-if="token" class="btn" @click="doLogout">退出</button>
-        </span>
+        </div>
       </div>
 
       <div class="peak-hint">
-        💡 空闲时段价格为高峰时段的一半。高峰时段为北京时间周一至周五（不含中国法定节假日）9:00–12:00、14:00–18:00；其余时段（含周末及法定节假日全天）均为空闲时段。
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.6V8l2.4 1.6" stroke-linecap="round"></path></svg>
+        <span>空闲时段单价为高峰的一半。高峰：工作日 9:00–12:00、14:00–18:00（北京时间，法定节假日除外），其余时段按空闲价计费。</span>
       </div>
 
       <div class="group-nav">
@@ -676,8 +1069,8 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
-            >共 {{ upstreams.length }} 个上游<span v-if="selectedUpstreams.length" style="margin-left:8px;color:#f56c6c">已选 {{ selectedUpstreams.length }} 个</span></span
+          <span style="color: #6f6860; font-size: 13px"
+            >共 {{ upstreams.length }} 个上游<span v-if="selectedUpstreams.length" style="margin-left:8px;color:#a03a30">已选 {{ selectedUpstreams.length }} 个</span></span
           >
           <div style="display: flex; gap: 8px; align-items: center">
             <button
@@ -767,7 +1160,7 @@
                   style="
                     width: 64px;
                     padding: 2px 4px;
-                    border: 1px solid #dcdfe6;
+                    border: 1px solid #d5cfc4;
                     border-radius: 4px;
                     font-size: 13px;
                   "
@@ -804,14 +1197,14 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ rules.length }} 条规则（模型支持通配符，如 deepseek-*）<span
-              style="margin-left: 8px; color: #67c23a"
+              style="margin-left: 8px; color: #2f6b46"
               >●</span
             >
-            正常 <span style="color: #e6a23c">●</span> 降级
-            <span style="color: #f56c6c">●</span> 异常
-            <span style="color: #909399">●</span> 未知</span
+            正常 <span style="color: #8a6412">●</span> 降级
+            <span style="color: #a03a30">●</span> 异常
+            <span style="color: #6f6860">●</span> 未知</span
           >
           <div style="display: flex; gap: 8px">
             <button class="btn" @click="loadRules()">刷新状态</button>
@@ -846,21 +1239,21 @@
                 <span
                   v-if="r.vision"
                   class="badge"
-                  style="background: #e1f3d8; color: #67c23a"
+                  style="background: #cfe0d4; color: #2f6b46"
                   >支持</span
                 >
                 <template v-else>
                   <span
                     v-if="r.vision_fallback"
                     class="badge"
-                    style="background: #fdf6ec; color: #e6a23c"
+                    style="background: #f7f0df; color: #8a6412"
                     :title="'带图请求兑底转发到 ' + r.vision_fallback"
                     >兑底→{{ r.vision_fallback }}</span
                   >
                   <span
                     v-else
                     class="badge"
-                    style="background: #f4f4f5; color: #909399"
+                    style="background: #f2efe9; color: #6f6860"
                     >不支持</span
                   >
                 </template>
@@ -949,7 +1342,7 @@
               v-model="chatParams.reasoning_effort"
               style="
                 padding: 4px 6px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 13px;
                 background: #fff;
@@ -963,7 +1356,7 @@
               <option value="max">max</option>
             </select>
           </span>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >top_k / repetition_penalty 为 0 时不发送；上游不认的采样参数由网关
             normalize 处理</span
           >
@@ -972,7 +1365,7 @@
         <div class="chat-list" ref="chatList">
           <div
             v-if="chatMessages.length === 0"
-            style="color: #c0c4cc; text-align: center; padding: 24px 0"
+            style="color: #a29b92; text-align: center; padding: 24px 0"
           >
             开始对话吧 —— 请求将走完整网关路由链路（路由选择 / 模型映射 / vision
             fallback / 健康检查）
@@ -1005,11 +1398,11 @@
                 </div>
                 <div
                   style="
-                    color: #909399;
+                    color: #6f6860;
                     font-size: 13px;
                     white-space: pre-wrap;
                     word-break: break-word;
-                    border-left: 3px solid #e6a23c;
+                    border-left: 3px solid #8a6412;
                     padding-left: 8px;
                     margin-bottom: 8px;
                   "
@@ -1018,7 +1411,7 @@
                 </div>
                 <div
                   style="
-                    color: #67c23a;
+                    color: #2f6b46;
                     font-weight: 600;
                     font-size: 12px;
                     margin-bottom: 2px;
@@ -1078,7 +1471,7 @@
             :disabled="chatLoading"
             @click="$refs.chatFile.click()"
           >
-            📷 {{ chatImages.length ? '图片(' + chatImages.length + ')' : '加图'
+            {{ chatImages.length ? '图片(' + chatImages.length + ')' : '加图'
             }}
           </button>
           <button
@@ -1096,7 +1489,7 @@
             {{ chatLoading ? '发送中…' : '发送' }}
           </button>
         </div>
-        <div style="margin-top: 4px; color: #909399; font-size: 12px">
+        <div style="margin-top: 4px; color: #6f6860; font-size: 12px">
           Enter 发送 · Shift+Enter 换行
         </div>
       </div>
@@ -1111,7 +1504,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ efforts.length }} 条配置。模型名支持通配符
             *；"推荐值"用于客户端未传思考等级时自动补上，"强制值"用于强制覆盖客户端传的等级。</span
           >
@@ -1143,12 +1536,12 @@
                   <span
                     v-if="modelEval(e.model).effort"
                     class="badge"
-                    style="background: #ecf5ff; color: #409eff; margin-left: 6px"
+                    style="background: #f6ece4; color: #9c4a18; margin-left: 6px"
                     :title="'实测最佳思考等级'"
                     >{{ modelEval(e.model).effort }}</span
                   >
                 </template>
-                <span v-else style="color: #c0c4cc" title="暂无评测数据">—</span>
+                <span v-else style="color: #a29b92" title="暂无评测数据">—</span>
               </td>
               <td class="ops">
                 <button class="btn" @click="openEditEffort(e)">编辑</button>
@@ -1180,7 +1573,7 @@
               style="
                 width: 100%;
                 padding: 8px 10px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 14px;
                 background: #fff;
@@ -1204,7 +1597,7 @@
               style="
                 width: 100%;
                 padding: 8px 10px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 14px;
                 background: #fff;
@@ -1219,7 +1612,7 @@
               <option value="max">max</option>
             </select>
           </div>
-          <div style="font-size: 12px; color: #909399; margin-bottom: 10px">
+          <div style="font-size: 12px; color: #6f6860; margin-bottom: 10px">
             已实测推荐：deepseek-v4-flash=high、商汤
             sensenova-6.7-flash-lite=low、mimo-v2.5=medium（57 题评测）。
           </div>
@@ -1246,7 +1639,7 @@
             @change="logPage=1;loadLogs()"
             style="
               padding: 4px 8px;
-              border: 1px solid #dcdfe6;
+              border: 1px solid #d5cfc4;
               border-radius: 4px;
               font-size: 13px;
               background: #fff;
@@ -1262,7 +1655,7 @@
             @change="logPage=1;loadLogs()"
             style="
               padding: 4px 8px;
-              border: 1px solid #dcdfe6;
+              border: 1px solid #d5cfc4;
               border-radius: 4px;
               font-size: 13px;
               background: #fff;
@@ -1276,7 +1669,7 @@
             @change="logPage=1;loadLogs()"
             style="
               padding: 4px 8px;
-              border: 1px solid #dcdfe6;
+              border: 1px solid #d5cfc4;
               border-radius: 4px;
               font-size: 13px;
               background: #fff;
@@ -1292,7 +1685,7 @@
             @change="logPage=1;loadLogs()"
             style="
               padding: 4px 8px;
-              border: 1px solid #dcdfe6;
+              border: 1px solid #d5cfc4;
               border-radius: 4px;
               font-size: 13px;
               background: #fff;
@@ -1302,13 +1695,14 @@
             <option value="normal">正常 (2xx)</option>
             <option value="error">异常 (非2xx)</option>
           </select>
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ logTotal }} 条（每 10 秒刷新）</span
           >
           <button class="btn" @click="loadLogs()">刷新</button>
           <button class="btn" @click="showLogColsDialog = true">列设置</button>
         </div>
-        <table>
+        <div class="table-scroll">
+        <table class="logs-table">
           <thead>
             <tr>
               <th v-for="col in visibleLogColsFiltered" :key="col.key">
@@ -1333,7 +1727,6 @@
                 <template v-else-if="col.key === 'client'">
                   <span
                     v-if="l.user_agent"
-                    class="badge badge-green"
                     :title="'User-Agent: ' + l.user_agent + ' | 地址 ' + (l.client_addr||'')"
                     >{{ l.user_agent.length > 28 ? l.user_agent.substring(0, 26)
                     + '..' : l.user_agent }}</span
@@ -1354,7 +1747,7 @@
                   ></template
                 >
                 <template v-else-if="col.key === 'endpoint'">
-                  <span class="badge" :title="'端点 ' + (l.endpoint||'')"
+                  <span :title="'端点 ' + (l.endpoint||'')"
                     >{{ l.endpoint || '-' }}</span
                   >
                 </template>
@@ -1368,9 +1761,9 @@
                 <template v-else-if="col.key === 'error_detail'">
                   <span
                     v-if="l.error_detail"
-                    class="badge badge-red"
                     :title="l.error_detail"
                     style="
+                      color: var(--bad);
                       max-width: 320px;
                       overflow: hidden;
                       text-overflow: ellipsis;
@@ -1381,7 +1774,7 @@
                     >{{ l.error_detail.length > 48 ? l.error_detail.substring(0,
                     46) + '…' : l.error_detail }}</span
                   >
-                  <span v-else class="badge badge-green">—</span>
+                  <span v-else class="muted">—</span>
                 </template>
                 <template v-else-if="col.key === 'duration_ms'"
                   >{{ l.duration_ms }}</template
@@ -1393,10 +1786,10 @@
                   >{{ l.completion_tokens }}</template
                 >
                 <template v-else-if="col.key === 'thinking_tokens'">
-                  <span v-if="l.thinking_tokens" class="badge badge-warn"
+                  <span v-if="l.thinking_tokens"
                     >{{ l.thinking_tokens }}</span
                   >
-                  <span v-else class="badge badge-gray">—</span>
+                  <span v-else class="muted">—</span>
                 </template>
                 <template v-else-if="col.key === 'tokens'"
                   >{{ l.tokens }}</template
@@ -1412,6 +1805,7 @@
             </tr>
           </tbody>
         </table>
+        </div>
         <div
           style="
             display: flex;
@@ -1428,7 +1822,7 @@
           >
             上一页
           </button>
-          <span style="font-size: 13px; color: #606266"
+          <span style="font-size: 13px; color: #45403a"
             >第 {{ logPage }} / {{ logTotalPage }} 页 · 本页 {{ logs.length }} 条 / 共 {{ logTotal }} 条</span
           >
           <button
@@ -1444,7 +1838,7 @@
         <div class="modal" v-if="showLogColsDialog">
           <div class="modal-content" style="max-width: 360px">
             <h3>列设置</h3>
-            <div style="color: #909399; font-size: 12px; margin-bottom: 10px">
+            <div style="color: #6f6860; font-size: 12px; margin-bottom: 10px">
               勾选要在请求日志表格中显示的列：
             </div>
             <label
@@ -1487,25 +1881,12 @@
 
       <!-- 请求统计 -->
       <div class="tab-content" v-if="tab === 'metrics'">
-        <div
-          style="
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            margin-bottom: 12px;
-            flex-wrap: wrap;
-          "
-        >
+        <div class="metrics-toolbar">
           <select
+            class="range-select"
             v-model="metricsRange"
             @change="loadMetrics()"
-            style="
-              padding: 4px 8px;
-              border: 1px solid #dcdfe6;
-              border-radius: 4px;
-              font-size: 13px;
-              background: #fff;
-            "
+            aria-label="统计区间"
           >
             <option value="today">当天</option>
             <option value="3d">近 3 天</option>
@@ -1513,14 +1894,11 @@
             <option value="30d">近一个月</option>
             <option value="all">全部</option>
           </select>
-          <span style="color: #909399; font-size: 13px"
-            >{{ metricsRangeLabel }}</span
-          >
+          <span class="spacer"></span>
           <button
             class="btn"
             @click="loadMetrics()"
             title="重新拉取统计数据（读缓存，不重算）"
-            style="margin-left: auto; padding: 4px 12px; font-size: 13px"
           >
             刷新
           </button>
@@ -1529,27 +1907,25 @@
             :disabled="rebuilding"
             @click="rebuildStats()"
             title="全量重算 daily_stats 统计缓存（耗时，用于数据异常时修复）"
-            style="padding: 4px 12px; font-size: 13px"
           >
-            {{ rebuilding ? '重算中…' : '刷新统计缓存' }}
+            {{ rebuilding ? '重算中…' : '重算统计缓存' }}
           </button>
         </div>
         <div class="metrics">
           <div class="metric-card">
-            <div class="num">{{ summary.total_requests || 0 }}</div>
+            <div class="num">{{ fmtNum(summary.total_requests || 0, 0) }}</div>
             <div class="label">总请求数</div>
           </div>
           <div class="metric-card">
-            <div class="num" style="color: #52c41a">
+            <div class="num">
               {{ summary.success_rate ? fmtNum(summary.success_rate*100, 1)+'%'
-              : '-' }}
+              : '—' }}
             </div>
             <div class="label">请求成功率</div>
           </div>
           <div class="metric-card">
             <div
               class="num"
-              style="color: #722ed1"
               :title="'精确值: ' + (summary.total_tokens || 0)"
             >
               {{ fmtTokens(summary.total_tokens) }}
@@ -1557,66 +1933,57 @@
             <div class="label">总 Tokens</div>
           </div>
           <div class="metric-card">
-            <div class="num" style="color: #eb2f96">
+            <div class="num">
               {{ summary.avg_latency_ms ? fmtNum(summary.avg_latency_ms, 0) :
               '0' }}
             </div>
-            <div class="label">平均延迟(ms)</div>
+            <div class="label">平均延迟 ms</div>
           </div>
           <div class="metric-card">
             <div
               class="num"
-              style="color: #fa8c16"
               :title="'费用按各模型单价 × 实际 token 用量计算'"
             >
               {{ fmtMoney2(costStats.total_cost) }}
             </div>
-            <div class="label">总费用(元)</div>
+            <div class="label">总费用 元</div>
           </div>
         </div>
-        <div style="margin: 16px 0 8px; color: #909399; font-size: 13px">
-          {{ metricsRange === 'today'
-            ? '按小时 Token 用量趋势（' + metricsRangeLabel + '，共 ' + hourlyStats.length + ' 小时）'
-            : '按天 Token 用量趋势（' + metricsRangeLabel + '，共 ' + dailyStats.length + ' 天）' }}
-        </div>
-        <div
-          style="
-            background: #fff;
-            border: 1px solid #ebeef5;
-            border-radius: 6px;
-            padding: 12px;
-            margin-bottom: 16px;
-          "
-        >
-          <div id="dailyChart" style="width: 100%; height: 260px"></div>
-          <div style="color: #909399; font-size: 12px; margin-top: 8px">
-            {{ metricsRange === 'today'
-              ? '折线：每小时 Token 总用量，悬停数据点可看具体值'
-              : '折线：每日 Token 总用量，悬停数据点可看具体值' }}
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">Token 用量</div>
+            <div class="panel-meta">
+              {{ metricsRange === 'today'
+                ? hourlyStats.length + ' 小时'
+                : dailyStats.length + ' 天' }}
+            </div>
+          </div>
+          <div id="dailyChart" style="width: 100%; height: 300px"></div>
+          <div class="chart-note">
+            <span class="k"><i class="line-key"></i>Token 总量</span>
+            <span class="k" v-if="metricsRange !== 'today'"
+              ><i class="swatch"></i>周末（全天空闲价）</span
+            >
+            <span class="k" v-else><i class="swatch"></i>高峰时段</span>
           </div>
         </div>
-        <div style="margin: 16px 0 8px; color: #909399; font-size: 13px">
-          按天费用趋势（{{ metricsRangeLabel }}，共 {{ (costStats.by_day ||
-          []).length }} 天）
-        </div>
-        <div
-          style="
-            background: #fff;
-            border: 1px solid #ebeef5;
-            border-radius: 6px;
-            padding: 12px;
-            margin-bottom: 16px;
-          "
-        >
-          <div id="dailyCostChart" style="width: 100%; height: 260px"></div>
-          <div style="color: #909399; font-size: 12px; margin-top: 8px">
-            折线：每日费用，悬停数据点可看具体值
+        <div class="panel">
+          <div class="panel-head">
+            <div class="panel-title">费用趋势</div>
+            <div class="panel-meta">
+              {{ (costStats.by_day || []).length }} 天有费用
+            </div>
           </div>
+          <div
+            id="dailyCostChart"
+            :style="{ width: '100%', height: (costStats.by_day || []).length ? '180px' : '96px' }"
+          ></div>
         </div>
-        <div style="margin-bottom: 12px; color: #909399; font-size: 13px">
-          每上游 {{ metricsRangeLabel }}统计
+        <div class="section-head">
+          <h2>上游明细</h2>
+          <span class="meta">{{ metricsRangeLabel }}</span>
         </div>
-        <table>
+        <table class="stats-table">
           <thead>
             <tr>
               <th>上游</th>
@@ -1641,7 +2008,11 @@
               :title="expandedUpstream === s.name ? '点击收起' : '点击展开该上游各模型的速度明细'"
             >
               <td>
-                {{ s.name }}{{ expandedUpstream === s.name ? ' ▼' : ' ▶' }}
+                <span class="row-name"
+                  >{{ s.name }}<span class="disclose">{{
+                    expandedUpstream === s.name ? '▾' : '▸'
+                  }}</span></span
+                >
               </td>
               <td>
                 <span
@@ -1683,9 +2054,9 @@
               <td>{{ fmtMoney(costByUpstream(s.name)) }}</td>
             </tr>
             <tr v-show="expandedUpstream === s.name">
-              <td colspan="12" style="padding: 12px; background: #fafafa">
+              <td colspan="12" style="padding: 12px; background: #faf8f4">
                 <div
-                  style="color: #909399; font-size: 12px; margin-bottom: 8px"
+                  style="color: #6f6860; font-size: 12px; margin-bottom: 8px"
                 >
                   该上游各真实模型明细（{{ metricsRangeLabel }}）：同一上游下不同模型速度差异大，
                   平均在一起看不出快慢，此处按模型拆分
@@ -1741,17 +2112,11 @@
             </template>
           </tbody>
         </table>
-        <div
-          style="
-            margin-top: 24px;
-            margin-bottom: 12px;
-            color: #909399;
-            font-size: 13px;
-          "
-        >
-          每 API Key {{ metricsRangeLabel }}统计（区分各 AI 程序/客户端用量）
+        <div class="section-head" style="margin-top: 28px">
+          <h2>按 API Key</h2>
+          <span class="meta">{{ metricsRangeLabel }} · 区分各客户端用量</span>
         </div>
-        <table>
+        <table class="stats-table num2">
           <thead>
             <tr>
               <th>API Key 名称</th>
@@ -1773,7 +2138,11 @@
                 :title="expandedAPIKey === s.name ? '点击收起' : '点击展开模型分布和费用'"
               >
                 <td>
-                  {{ s.name }}{{ expandedAPIKey === s.name ? ' ▼' : ' ▶' }}
+                  <span class="row-name"
+                    >{{ s.name }}<span class="disclose">{{
+                      expandedAPIKey === s.name ? '▾' : '▸'
+                    }}</span></span
+                  >
                 </td>
                 <td>{{ s.requests }}</td>
                 <td>{{ s.successes }}</td>
@@ -1821,7 +2190,7 @@
                         "
                       ></div>
                       <div
-                        style="color: #909399; font-size: 12px; margin-top: 4px"
+                        style="color: #6f6860; font-size: 12px; margin-top: 4px"
                       >
                         请求分布
                       </div>
@@ -1837,7 +2206,7 @@
                         "
                       ></div>
                       <div
-                        style="color: #909399; font-size: 12px; margin-top: 4px"
+                        style="color: #6f6860; font-size: 12px; margin-top: 4px"
                       >
                         费用分布
                       </div>
@@ -1848,17 +2217,11 @@
             </template>
           </tbody>
         </table>
-        <div
-          style="
-            margin-top: 24px;
-            margin-bottom: 12px;
-            color: #909399;
-            font-size: 13px;
-          "
-        >
-          每模型 {{ metricsRangeLabel }}统计（跨上游合并，按模型名聚合；用于核算各模型实际用量与费用）
+        <div class="section-head" style="margin-top: 28px">
+          <h2>按模型</h2>
+          <span class="meta">{{ metricsRangeLabel }} · 跨上游合并，用于核算实际用量</span>
         </div>
-        <table>
+        <table class="stats-table num2">
           <thead>
             <tr>
               <th style="cursor: pointer" @click="sortModelBy('model')">
@@ -1892,7 +2255,7 @@
           </thead>
           <tbody>
             <tr v-if="modelStatsSorted.length === 0">
-              <td colspan="9" style="text-align: center; color: #909399">
+              <td colspan="9" style="text-align: center; color: #6f6860">
                 该时间段内暂无模型调用记录
               </td>
             </tr>
@@ -1904,7 +2267,7 @@
                 {{ fmtNum(m.success_rate * 100, 1) }}%
                 <span
                   v-if="m.failures > 0"
-                  style="color: #f56c6c"
+                  style="color: #a03a30"
                   :title="'失败 ' + m.failures + ' 次'"
                   >({{ m.failures }})</span
                 >
@@ -1932,7 +2295,7 @@
               </td>
               <td>{{ fmtMoney(m.cost) }}</td>
             </tr>
-            <tr v-if="modelStatsSorted.length > 1" style="font-weight: bold; background: #fafafa">
+            <tr v-if="modelStatsSorted.length > 1" style="font-weight: bold; background: #faf8f4">
               <td>合计</td>
               <td>{{ modelTotals.requests }}</td>
               <td>{{ modelTotals.successes }}</td>
@@ -1978,7 +2341,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >按「上游真实模型名」定价，单位：元 / 百万
             token；未单独定价的模型使用默认价（*）</span
           >
@@ -2036,26 +2399,15 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ apiKeys.length }} 个下游 API Key</span
           >
           <button class="btn btn-primary" @click="openAddKeyDialog">
             + 创建 Key
           </button>
         </div>
-        <div
-          style="
-            color: #606266;
-            font-size: 12px;
-            background: #f0f9eb;
-            border: 1px solid #e1f3d8;
-            border-radius: 4px;
-            padding: 8px 12px;
-            margin-bottom: 12px;
-            line-height: 1.6;
-          "
-        >
-          🟢 <b>宽松模式</b>：<b>未分组</b>的 Key 可使用任意模型、不限量
+        <div class="info-note">
+          <b>宽松模式</b>：<b>未分组</b>的 Key 可使用任意模型、不限量
           （完全放开）。<b>已分组</b>的 Key 继承所属组的模型白名单与逐模型额度，
           但组若未配置任何额度/白名单，成员同样<b>不受限制</b>。
           只有显式配置了「模型白名单」或「模型配额」才会收窄/限量。
@@ -2122,7 +2474,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >配额按「模型」独立核算：组内每人获得默认配额，便宜模型给多、贵的给少，一个模型用尽不影响其他模型。配置了配额的模型自动可用。</span
           >
           <button class="btn btn-primary" @click="openAddGroupDialog">
@@ -2131,7 +2483,7 @@
         </div>
         <div
           v-if="!groups.length"
-          style="color: #909399; padding: 32px; text-align: center"
+          style="color: #6f6860; padding: 32px; text-align: center"
         >
           暂无分组。新建组后，把 API Key 分到组里即可批量下发配额与模型白名单。
         </div>
@@ -2139,7 +2491,7 @@
           v-for="g in groups"
           :key="g.id"
           style="
-            border: 1px solid #e4e7ed;
+            border: 1px solid #dcd6cc;
             border-radius: 6px;
             padding: 12px;
             margin-bottom: 16px;
@@ -2154,12 +2506,12 @@
             "
           >
             <b style="font-size: 14px">{{ g.name }}</b>
-            <span style="color: #909399; font-size: 12px"
+            <span style="color: #6f6860; font-size: 12px"
               >成员 {{ g.member_count }} 人</span
             >
             <span>
               <button class="btn btn-primary" @click="saveGroupQuotas(g)">
-                💾 保存配额
+                保存配额
               </button>
               <button class="btn" @click="openGroupAllowed(g)">
                 {{ g._editAllowed ? '收起白名单' : '模型白名单' }}
@@ -2169,7 +2521,7 @@
               </button>
             </span>
           </div>
-          <div style="color: #909399; font-size: 12px; margin-bottom: 8px">
+          <div style="color: #6f6860; font-size: 12px; margin-bottom: 8px">
             可用模型：{{ g.allowed_models && g.allowed_models !== '[]' ?
             g.allowed_models : '不限（白名单未限制；已配配额的模型仍可用）' }}
           </div>
@@ -2177,11 +2529,11 @@
           <div
             v-if="g._editAllowed"
             style="
-              border: 1px dashed #dcdfe6;
+              border: 1px dashed #d5cfc4;
               border-radius: 6px;
               padding: 10px;
               margin-bottom: 10px;
-              background: #fafafa;
+              background: #faf8f4;
             "
           >
             <div style="font-size: 13px; margin-bottom: 8px">
@@ -2207,7 +2559,7 @@
                   style="margin-right: 4px"
                 />{{ m }}
               </label>
-              <span v-if="!groupRuleModels.length" style="color: #c0c4cc">
+              <span v-if="!groupRuleModels.length" style="color: #a29b92">
                 暂无模型路由，请先在「路由规则」页添加模型后回来勾选
               </span>
             </div>
@@ -2225,7 +2577,7 @@
               <button class="btn" @click="g._editAllowed = false">取消</button>
             </div>
           </div>
-          <div style="color: #e6a23c; font-size: 12px; margin-bottom: 6px">
+          <div style="color: #8a6412; font-size: 12px; margin-bottom: 6px">
             ≙ 限额单位：M = 百万 token（如 200 = 2 亿 token；0 =
             不限）。三个窗口各自独立，任一超限只拦该模型。<br />
             注意：单个窗口填 0 = 该窗口<span style="font-weight: bold">不限</span>，但
@@ -2254,7 +2606,7 @@
                 <td>
                   <input v-model.number="q.token_month" style="width: 90px" />
                 </td>
-                <td style="font-size: 12px; color: #606266">
+                <td style="font-size: 12px; color: #45403a">
                   {{ pfmt(q.used_5h) }} / {{ pfmt(q.used_week) }} / {{
                   pfmt(q.used_month) }}
                 </td>
@@ -2268,7 +2620,7 @@
                 </td>
               </tr>
               <tr v-if="!g.quotas.length">
-                <td colspan="6" style="color: #909399">
+                <td colspan="6" style="color: #6f6860">
                   尚未为该组配置模型配额（组内可用模型 =
                   白名单内，不限量）。在下方填模型名与三个窗口额度后点「＋新增模型配额」即生效。
                 </td>
@@ -2302,7 +2654,7 @@
                     style="width: 90px"
                   />
                 </td>
-                <td style="font-size: 12px; color: #c0c4cc">
+                <td style="font-size: 12px; color: #a29b92">
                   （单位 M=百万 token，如 200=2
                   亿；要新增一行至少要填一个窗口，三个都填 0 等于无限制＝不新增）
                 </td>
@@ -2314,7 +2666,7 @@
               </tr>
             </tbody>
           </table>
-          <div style="color: #909399; font-size: 12px; margin-top: 6px">
+          <div style="color: #6f6860; font-size: 12px; margin-top: 6px">
             ✏️ 单位 M = 百万 token（200 = 2
             亿）。修改后点行尾「保存本行」或组头「💾
             保存配额」生效；三个窗口都填 0 保存 = 移除该模型限制（该行消失）。
@@ -2324,7 +2676,7 @@
 
       <!-- 功能端点 -->
       <div class="tab-content" v-if="tab === 'endpoints'">
-        <div style="color: #909399; font-size: 12px; margin-bottom: 8px">
+        <div style="color: #6f6860; font-size: 12px; margin-bottom: 8px">
           点击「示例」展开该接口的完整 curl 调用脚本（含全部参数与中文注释），
           可直接复制给他人或其它 Agent 使用；脚本中的 API_KEY / 模型名按需替换。
         </div>
@@ -2351,7 +2703,7 @@
             </tr>
             <tr v-for="e in endpoints" v-if="expandedEndpoint === e.path">
               <td colspan="3" style="padding: 0">
-                <div style="position: relative; background: #f6f8fa">
+                <div style="position: relative; background: #f7f5f1">
                   <button
                     class="btn"
                     style="
@@ -2362,7 +2714,7 @@
                     "
                     @click="copyCurl(e)"
                   >
-                    📋 复制脚本
+                    复制脚本
                   </button>
                   <pre
                     style="
@@ -2392,7 +2744,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ tokenLimits.length }} 条记录。程序从上游
             「max_completion_tokens is too large ... at most N」类 400
             错误自动提取 N 记录；转发前自动把超限的 max_tokens /
@@ -2456,12 +2808,12 @@
             margin-bottom: 12px;
           "
         >
-          <div style="color: #303133; font-weight: 600; font-size: 14px">
+          <div style="color: #191713; font-weight: 600; font-size: 14px">
             账号安全
           </div>
           <button class="btn" @click="openPwdDialog">修改密码</button>
         </div>
-        <div style="color: #909399; font-size: 12px; margin-bottom: 16px">
+        <div style="color: #6f6860; font-size: 12px; margin-bottom: 16px">
           当前登录账号：{{ username || '-'
           }}。定期修改密码可防止管理后台被未授权访问。
         </div>
@@ -2469,7 +2821,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2519,7 +2871,7 @@
             />
             强制覆盖：强制用配置的强制值覆盖客户端传的思考等级
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >保存后自动热重载生效。已实测推荐：deepseek-v4-flash=high、商汤=low、mimo-v2.5=medium。</span
           >
         </div>
@@ -2527,7 +2879,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2561,7 +2913,7 @@
             开启视频透传（允许 content 中的 video_url 转发给上游，如 qwen3.6:35b
             多模态视频）
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >默认关闭：视频流量大且多数模型不支持，需显式开启。关闭时含
             video_url 的请求直接返回 400。</span
           >
@@ -2570,7 +2922,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2604,7 +2956,7 @@
             开启 developer 角色兼容（转发前把 messages 中 role=developer
             归一化为 role=system）
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >默认开启：部分客户端（pi agent、Hermes、Claude Code 等）会发
             developer 角色，但商汤/基元律动等上游只认
             system/user/assistant/tool，收到 developer 直接 400。</span
@@ -2614,7 +2966,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2647,7 +2999,7 @@
             />
             开启成功率自适应权重（按真实请求成功率自动把低成功率上游排到后面，默认开启）
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >只调整「有效权重」，不改上游原始 weight；降权快、复权按历史 429
             故障段时长预测（账号池耗尽类长退避 6 小时）。</span
           >
@@ -2656,7 +3008,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2689,7 +3041,7 @@
             style="width: 340px; height: 28px; padding: 0 8px"
           />
           <button class="btn btn-primary" @click="saveUserAgent">保存</button>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >上游看到的客户端标识，默认 = pi agent（pi/0.84.1 …）。可选 Hermes
             agent（hermes-cli/0.20.2）、opencode
             （opencode/latest/1.18.21/cli，sst/opencode 官方 UA 格式
@@ -2701,7 +3053,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2806,7 +3158,7 @@
             flex-wrap: wrap;
           "
         >
-          <label style="font-size: 13px; color: #606266">
+          <label style="font-size: 13px; color: #45403a">
             间隔小于
             <input
               type="number"
@@ -2816,7 +3168,7 @@
             />
             分钟不显示
           </label>
-          <label style="font-size: 13px; color: #606266">
+          <label style="font-size: 13px; color: #45403a">
             会话上限
             <input
               type="number"
@@ -2825,7 +3177,7 @@
               style="width: 90px; height: 26px; text-align: center"
             />
           </label>
-          <label style="font-size: 13px; color: #606266">
+          <label style="font-size: 13px; color: #45403a">
             保留
             <input
               type="number"
@@ -2842,7 +3194,7 @@
         <div
           style="
             margin-bottom: 16px;
-            color: #909399;
+            color: #6f6860;
             font-size: 12px;
             line-height: 1.6;
           "
@@ -2858,7 +3210,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2892,7 +3244,7 @@
             开启 reasoning_content 回传缓存（缓存上游响应的 thinking 内容，按
             tool_call_id 为后续请求补回丢失字段）
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >默认开启：DeepSeek V4 等 thinking 模式多轮 Tool-Calling 要求
             assistant 消息的 reasoning_content 原样回传，客户端（pi/Claude
             Code/Hermes 等）规范化丢掉后上游会 400，网关自动补回。关闭时 body
@@ -2903,7 +3255,7 @@
         <div
           style="
             margin-bottom: 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -2936,7 +3288,7 @@
             />
             开启调试模式（记录异常请求的完整请求体）
           </label>
-          <span style="color: #909399; font-size: 12px"
+          <span style="color: #6f6860; font-size: 12px"
             >默认关闭。开启后仅记录**失败的候选**：NDJSON 一行一条，按
             upstream / upstream_model / upstream_status / final_status / final
             逐个归因，路径为数据库同目录的 debug-logs/。单文件 100MB 轮转，保留最近
@@ -2947,16 +3299,16 @@
           style="
             margin-bottom: 16px;
             padding: 10px 12px;
-            border: 1px solid #f56c6c;
-            border-left: 4px solid #f56c6c;
+            border: 1px solid #a03a30;
+            border-left: 4px solid #a03a30;
             border-radius: 4px;
-            background: #fef0f0;
-            color: #f56c6c;
+            background: #f8eae8;
+            color: #a03a30;
             font-size: 13px;
             line-height: 1.7;
           "
         >
-          ⚠ 敏感数据提示：开启后会把你发给模型的**完整提示词与请求内容**写入磁盘，
+          敏感数据提示：开启后会把你发给模型的**完整提示词与请求内容**写入磁盘，
           其中可能包含个人信息、密钥、代码或商业机密。该日志仅用于短时排障，
           请勿长期开启；排查完成后请立即关闭并妥善清理
           debug-logs/ 目录。日志不记录请求头、Authorization、Cookie 等凭证。
@@ -2965,7 +3317,7 @@
             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px">
               <div
                 style="
-                  color: #303133;
+                  color: #191713;
                   font-weight: 600;
                   font-size: 14px;
                 "
@@ -3026,7 +3378,7 @@
             </tr>
           </tbody>
         </table>
-        <div style="color: #909399; font-size: 12px; margin-top: 4px">
+        <div style="color: #6f6860; font-size: 12px; margin-top: 4px">
           可编辑项：上游请求超时(秒)、故障冷却(分)、后台探测间隔(分)、最大重试次数、触发重试的
           HTTP 状态码(逗号分隔)、重试关键词(逗号分隔)、上游告警 Webhook 地址与触发阈值。保存后自动热重载生效。<br />
           「清理孤儿配置项」用于批量删掉上游已删除、但 config 表中仍残留的
@@ -3036,7 +3388,7 @@
         <div
           style="
             margin: 20px 0 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -3051,7 +3403,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >共 {{ discounts.length }}
             条优惠规则（用于记录各渠道夜间/特定模型的折扣时段）</span
           >
@@ -3099,7 +3451,7 @@
         <div
           style="
             margin: 20px 0 12px;
-            color: #303133;
+            color: #191713;
             font-weight: 600;
             font-size: 14px;
           "
@@ -3114,7 +3466,7 @@
             margin-bottom: 12px;
           "
         >
-          <span style="color: #909399; font-size: 13px"
+          <span style="color: #6f6860; font-size: 13px"
             >{{ backupLoading ? '加载中…' : (backups.length ? '共 ' +
             backups.length + ' 个备份' : '暂无备份') }}</span
           >
@@ -3154,7 +3506,7 @@
             </tr>
           </tbody>
         </table>
-        <div style="color: #909399; font-size: 12px; margin-top: 4px">
+        <div style="color: #6f6860; font-size: 12px; margin-top: 4px">
           备份为 gzip 压缩的 SQLite 快照，存放在数据库同目录 backups/
           下。手动备份同样参与保留轮转，超出 10 个自动清理最旧的。
         </div>
@@ -3300,7 +3652,7 @@
                 @click="fetchUpstreamModels"
                 :disabled="fetchingModels"
               >
-                {{ fetchingModels ? '获取中...' : '🔄 从上游获取模型' }}
+                {{ fetchingModels ? '获取中...' : '从上游获取模型' }}
               </button>
             </div>
             <textarea
@@ -3312,11 +3664,11 @@
                 font-size: 12px;
                 width: 100%;
                 padding: 8px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
               "
             ></textarea>
-            <div style="margin-top: 4px; font-size: 12px; color: #909399">
+            <div style="margin-top: 4px; font-size: 12px; color: #6f6860">
               格式：{"简单名":"上游真实名"}。点「从上游获取模型」自动拉取真实模型并生成简化映射，可再手动调整。
             </div>
           </div>
@@ -3333,11 +3685,11 @@
                 font-size: 12px;
                 width: 100%;
                 padding: 8px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
               "
             ></textarea>
-            <div style="margin-top: 4px; font-size: 12px; color: #909399">
+            <div style="margin-top: 4px; font-size: 12px; color: #6f6860">
               覆盖转发给上游的请求参数（空=不启用）。仅填部分字段即可，嵌套对象逐层合并覆盖，未填的子键保留客户端原值。常用于关闭思考、固定采样参数。
             </div>
           </div>
@@ -3350,7 +3702,7 @@
               v-model="editForm.timeout"
               placeholder="0"
             />
-            <div style="margin-top: 2px; font-size: 12px; color: #909399">
+            <div style="margin-top: 2px; font-size: 12px; color: #6f6860">
               慢速兜底上游（如本地一体机）建议单独调大（如
               300），避免响应稍慢就被全局超时误判失败导致
               502；流式请求不受该超时影响。
@@ -3408,7 +3760,7 @@
             >
             <div
               style="
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 padding: 8px;
                 max-height: 220px;
@@ -3427,7 +3779,7 @@
                   cursor: pointer;
                   font-size: 13px;
                 "
-                :style="ruleUpstreamChecked(u.name) ? 'background:#ecf5ff' : ''"
+                :style="ruleUpstreamChecked(u.name) ? 'background:#f6ece4' : ''"
               >
                 <input
                   type="checkbox"
@@ -3436,7 +3788,7 @@
                   style="cursor: pointer"
                 />
                 <span>{{ u.name }}</span>
-                <span style="margin-left: auto; font-size: 11px; color: #909399"
+                <span style="margin-left: auto; font-size: 11px; color: #6f6860"
                   >{{ u.tier_label }} · 权重 {{ u.weight }}</span
                 >
                 <span
@@ -3448,19 +3800,19 @@
               </label>
               <div
                 v-if="!ruleUpstreamOptions.length"
-                style="color: #909399; font-size: 12px; padding: 8px"
+                style="color: #6f6860; font-size: 12px; padding: 8px"
               >
                 暂无可用上游
               </div>
             </div>
-            <div style="margin-top: 6px; font-size: 12px; color: #909399">
+            <div style="margin-top: 6px; font-size: 12px; color: #6f6860">
               已选 {{ ruleSelectedUpstreams.length }} 个：
               <template v-if="ruleSelectedUpstreams.length"
                 >{{ ruleSelectedUpstreams.join('、') }}</template
               >
               <template v-else>未选择</template>
             </div>
-            <div style="margin-top: 4px; font-size: 12px; color: #909399">
+            <div style="margin-top: 4px; font-size: 12px; color: #6f6860">
               统一优先级：tier 免费 &gt; 订阅 &gt; 付费 → 同层权重高优先 →
               同权重优惠时段优先 → 失败自动切换同层下一个，同层全挂升级计费类型
             </div>
@@ -3482,7 +3834,7 @@
               />
               支持多模态（模型可接收图片）
             </label>
-            <div style="margin-top: 2px; font-size: 12px; color: #909399">
+            <div style="margin-top: 2px; font-size: 12px; color: #6f6860">
               不勾选时：客户端请求带图片会自动转发到下面的兑底模型
             </div>
           </div>
@@ -3492,7 +3844,7 @@
               v-model="ruleForm.vision_fallback"
               placeholder="如 flash（需存在对应路由规则，由 model_mapping 映射到上游真实名）"
             />
-            <div style="margin-top: 2px; font-size: 12px; color: #909399">
+            <div style="margin-top: 2px; font-size: 12px; color: #6f6860">
               留空 =
               不支持多模态也不兑底（带图请求按原模型转发）；填写后带图请求自动改写
               model 为兑底模型重新路由
@@ -3516,7 +3868,7 @@
               style="
                 width: 100%;
                 padding: 8px 10px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 14px;
                 background: #fff;
@@ -3544,7 +3896,7 @@
               style="
                 width: 100%;
                 padding: 8px 10px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 14px;
                 background: #fff;
@@ -3617,7 +3969,7 @@
               style="
                 width: 100%;
                 padding: 8px 10px;
-                border: 1px solid #dcdfe6;
+                border: 1px solid #d5cfc4;
                 border-radius: 4px;
                 font-size: 14px;
                 background: #fff;
@@ -4809,21 +5161,21 @@ curl -sS "$BASE/v1/messages" \\
               var inst = echarts.getInstanceByDom(el);
               if (inst) inst.dispose();
               var colors = [
-                "#3366cc",
-                "#dc3912",
-                "#ff9900",
-                "#109618",
-                "#990099",
-                "#0099c6",
-                "#dd4477",
-                "#66aa00",
-                "#ff6688",
-                "#33c4bd",
-                "#44b983",
-                "#e6194b",
-                "#f58231",
-                "#911eb4",
-                "#a6d854",
+                "#9c4a18",
+                "#b2643a",
+                "#c8825c",
+                "#d9a184",
+                "#e6c3ae",
+                "#8a4314",
+                "#6f3a14",
+                "#c9b6a4",
+                "#a98a6f",
+                "#7d4a2c",
+                "#e3d3c4",
+                "#b07a56",
+                "#8f5a35",
+                "#d0aa8e",
+                "#f0e3d7",
               ];
               var chart = echarts.init(el);
               chart.setOption({
@@ -4915,21 +5267,32 @@ curl -sS "$BASE/v1/messages" \\
                 chart.setOption({
                   graphic: {
                     type: "text",
-                    left: "center",
+                    left: 0,
                     top: "middle",
                     style: {
-                      text: "暂无按天费用数据",
-                      fill: "#909399",
-                      fontSize: 14,
+                      text: "该区间暂无费用记录",
+                      fill: "#a29b92",
+                      fontSize: 12,
+                      fontFamily: "ui-monospace, Menlo, monospace",
                     },
                   },
                 });
                 return;
               }
               chart.setOption({
-                grid: { top: 28, right: 24, bottom: 32, left: 64 },
+                grid: { top: 12, right: 20, bottom: 24, left: 58 },
+                textStyle: { fontFamily: "ui-monospace, Menlo, monospace" },
                 tooltip: {
                   trigger: "axis",
+                  backgroundColor: "#ffffff",
+                  borderColor: "#e5e0d8",
+                  borderWidth: 1,
+                  padding: [8, 10],
+                  textStyle: { color: "#191713", fontSize: 12 },
+                  axisPointer: {
+                    type: "line",
+                    lineStyle: { color: "#d5cfc4", width: 1 },
+                  },
                   valueFormatter: function (v) {
                     return self.fmtMoney(v);
                   },
@@ -4940,19 +5303,27 @@ curl -sS "$BASE/v1/messages" \\
                   data: data.map(function (d) {
                     return d.date || "";
                   }),
-                  axisLabel: { color: "#909399", fontSize: 11 },
-                  axisLine: { lineStyle: { color: "#dcdfe6" } },
+                  axisLabel: {
+                    color: "#a29b92",
+                    fontSize: 11,
+                    margin: 10,
+                    hideOverlap: true,
+                  },
+                  axisTick: { show: false },
+                  axisLine: { lineStyle: { color: "#e5e0d8" } },
                 },
                 yAxis: {
                   type: "value",
+                  splitNumber: 3,
                   axisLabel: {
-                    color: "#909399",
+                    color: "#a29b92",
                     fontSize: 11,
                     formatter: function (v) {
                       return self.fmtMoneyInt(v);
                     },
                   },
-                  splitLine: { lineStyle: { color: "#f0f0f0" } },
+                  splitLine: { lineStyle: { color: "#f1ece4" } },
+                  axisLine: { show: false },
                 },
                 series: [
                   {
@@ -4961,16 +5332,11 @@ curl -sS "$BASE/v1/messages" \\
                     data: data.map(function (d) {
                       return d.cost;
                     }),
-                    symbol: "circle",
-                    symbolSize: 5,
-                    itemStyle: { color: "#fa8c16" },
-                    lineStyle: { color: "#fa8c16", width: 2 },
-                    areaStyle: {
-                      color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                        { offset: 0, color: "rgba(250, 140, 22, 0.18)" },
-                        { offset: 1, color: "rgba(250, 140, 22, 0.01)" },
-                      ]),
-                    },
+                    showSymbol: false,
+                    smooth: 0.15,
+                    itemStyle: { color: "#9c4a18" },
+                    lineStyle: { color: "#9c4a18", width: 1.5 },
+                    areaStyle: { color: "#9c4a18", opacity: 0.05 },
                   },
                 ],
               });
@@ -5011,7 +5377,7 @@ curl -sS "$BASE/v1/messages" \\
                     top: "middle",
                     style: {
                       text: "暂无费用数据",
-                      fill: "#909399",
+                      fill: "#6f6860",
                       fontSize: 12,
                     },
                   },
@@ -5019,21 +5385,21 @@ curl -sS "$BASE/v1/messages" \\
                 return;
               }
               var colors = [
-                "#3366cc",
-                "#dc3912",
-                "#ff9900",
-                "#109618",
-                "#990099",
-                "#0099c6",
-                "#dd4477",
-                "#66aa00",
-                "#ff6688",
-                "#33c4bd",
-                "#44b983",
-                "#e6194b",
-                "#f58231",
-                "#911eb4",
-                "#a6d854",
+                "#9c4a18",
+                "#b2643a",
+                "#c8825c",
+                "#d9a184",
+                "#e6c3ae",
+                "#8a4314",
+                "#6f3a14",
+                "#c9b6a4",
+                "#a98a6f",
+                "#7d4a2c",
+                "#e3d3c4",
+                "#b07a56",
+                "#8f5a35",
+                "#d0aa8e",
+                "#f0e3d7",
               ];
               chart.setOption({
                 color: colors,
@@ -5833,7 +6199,7 @@ curl -sS "$BASE/v1/messages" \\
               var self = this;
               if (self.debugRequestLog) {
                 var ok = confirm(
-                  "⚠ 调试模式会把你发给模型的完整提示词/请求内容写入磁盘日志，" +
+                  "调试模式会把你发给模型的完整提示词/请求内容写入磁盘日志，" +
                     "可能包含个人信息、密钥或商业机密。\n\n" +
                     "仅用于短时排障，排查完成后请立即关闭并清理日志目录。\n\n确认开启？",
                 );
@@ -6267,11 +6633,39 @@ curl -sS "$BASE/v1/messages" \\
               // tab 用 v-if 切换会销毁 DOM，旧实例随之失效；重新 init 前先 dispose
               var inst = echarts.getInstanceByDom(el);
               if (inst) inst.dispose();
+              // 周末（按天视图）与高峰时段（当天小时视图）标出计费差异，
+              // 对应页面顶部「高峰/空闲」规则；统计口径不变。
+              var bands = [];
+              if (byHour) {
+                data.forEach(function (d, i) {
+                  var h = parseInt(String(d.hour || "").slice(0, 2), 10);
+                  if ((h >= 9 && h < 12) || (h >= 14 && h < 18)) {
+                    bands.push([{ xAxis: i - 0.5 }, { xAxis: i + 0.5 }]);
+                  }
+                });
+              } else {
+                data.forEach(function (d, i) {
+                  var wd = new Date(String(d.date) + "T00:00:00").getDay();
+                  if (wd === 0 || wd === 6) {
+                    bands.push([{ xAxis: i - 0.5 }, { xAxis: i + 0.5 }]);
+                  }
+                });
+              }
               var chart = echarts.init(el);
               chart.setOption({
-                grid: { top: 28, right: 24, bottom: 32, left: 64 },
+                grid: { top: 20, right: 44, bottom: 26, left: 58 },
+                textStyle: { fontFamily: "ui-monospace, Menlo, monospace" },
                 tooltip: {
                   trigger: "axis",
+                  backgroundColor: "#ffffff",
+                  borderColor: "#e5e0d8",
+                  borderWidth: 1,
+                  padding: [8, 10],
+                  textStyle: { color: "#191713", fontSize: 12 },
+                  axisPointer: {
+                    type: "line",
+                    lineStyle: { color: "#d5cfc4", width: 1 },
+                  },
                   valueFormatter: function (v) {
                     return self.fmtTokens(v);
                   },
@@ -6282,19 +6676,30 @@ curl -sS "$BASE/v1/messages" \\
                   data: data.map(function (d) {
                     return byHour ? d.hour || "" : d.date || "";
                   }),
-                  axisLabel: { color: "#909399", fontSize: 11 },
-                  axisLine: { lineStyle: { color: "#dcdfe6" } },
+                  axisLabel: {
+                    color: "#a29b92",
+                    fontSize: 11,
+                    margin: 12,
+                    hideOverlap: true,
+                    formatter: function (v) {
+                      return String(v).length > 5 ? String(v).slice(5) : v;
+                    },
+                  },
+                  axisTick: { show: false },
+                  axisLine: { lineStyle: { color: "#e5e0d8" } },
                 },
                 yAxis: {
                   type: "value",
+                  splitNumber: 4,
                   axisLabel: {
-                    color: "#909399",
+                    color: "#a29b92",
                     fontSize: 11,
                     formatter: function (v) {
                       return self.fmtTokens(v);
                     },
                   },
-                  splitLine: { lineStyle: { color: "#f0f0f0" } },
+                  splitLine: { lineStyle: { color: "#f1ece4" } },
+                  axisLine: { show: false },
                 },
                 series: [
                   {
@@ -6303,15 +6708,29 @@ curl -sS "$BASE/v1/messages" \\
                     data: data.map(function (d) {
                       return d.tokens;
                     }),
+                    smooth: 0.15,
+                    showSymbol: false,
                     symbol: "circle",
-                    symbolSize: 5,
-                    itemStyle: { color: "#722ed1" },
-                    lineStyle: { color: "#722ed1", width: 2 },
-                    areaStyle: {
-                      color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                        { offset: 0, color: "rgba(114, 46, 209, 0.18)" },
-                        { offset: 1, color: "rgba(114, 46, 209, 0.01)" },
-                      ]),
+                    symbolSize: 6,
+                    itemStyle: { color: "#9c4a18" },
+                    lineStyle: { color: "#9c4a18", width: 1.5 },
+                    areaStyle: { color: "#9c4a18", opacity: 0.06 },
+                    emphasis: {
+                      itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
+                    },
+                    endLabel: {
+                      show: true,
+                      color: "#45403a",
+                      fontSize: 11,
+                      distance: 6,
+                      formatter: function (p) {
+                        return self.fmtTokens(p.value);
+                      },
+                    },
+                    markArea: {
+                      silent: true,
+                      itemStyle: { color: "rgba(156, 74, 24, 0.05)" },
+                      data: bands,
                     },
                   },
                 ],
@@ -6854,7 +7273,7 @@ curl -sS "$BASE/v1/messages" \\
                         "【思考】\n" + reasoning + "\n\n【回答】\n" + content;
                     if (!content && reasoning)
                       display =
-                        "⚠ 回答为空（thinking 吃光 max_tokens），仅显示思考内容：\n\n" +
+                        "回答为空（thinking 吃光 max_tokens），仅显示思考内容：\n\n" +
                         reasoning;
                     var usage = (body && body.usage) || {};
                     var warning = d.warning || "" ? d.warning + "\n\n" : "";
