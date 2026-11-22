@@ -34,6 +34,9 @@ def collect():
         n = sum(v[1] for v in d.get("scores", {}).values())
         if n != 138:
             continue
+        # 0 分报告一律丢弃：多见于额度耗尽/全 ERROR 的跑批，收进表里会显示成 0/138 误导人
+        if int(d.get("total", 0) or 0) <= 0:
+            continue
         tk = d.get("tokens", {}) or {}
         key = (d.get("total", 0), -tk.get("reasoning", 0))
         if model not in best or key > best[model][0]:
