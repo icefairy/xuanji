@@ -153,6 +153,23 @@ func TestIsClientRequestError(t *testing.T) {
 			want:   true,
 		},
 		{
+			// 2026-11-23 实测 agnes 系（4 个账号，共 16 次 400）：客户端历史消息里的
+			// assistant tool_call 的 arguments 不是合法 JSON，上游正确地拒绝。
+			//
+			// 上游原文（多层嵌套）：
+			//   message=***.BadRequestError: OpenAIException - {"object":"error",
+			//     "message":"Assistant tool call ***.arguments must be valid JSON.",
+			//     "type":"BadRequest","param":null,"code":400}
+			//   type=invalid_request_error code=400
+			//
+			// 判据：同批 agnes 系当天有 90 次 200，上游健康；是请求体的结构问题。
+			// 不归入本表的后果：4 个 agnes 上游被依次 mark_failed，5 次即 dead。
+			name:   "agnes tool_call.arguments 非合法 JSON（2026-11-23 实测）",
+			status: http.StatusBadRequest,
+			body:   "{\"error\":{\"message\":\"***.BadRequestError: OpenAIException - {\\\"object\\\":\\\"error\\\",\\\"message\\\":\\\"Assistant tool call ***.arguments must be valid JSON.\\\",\\\"type\\\":\\\"BadRequest\\\",\\\"param\\\":null,\"code\":400}\",\"type\":\"invalid_request_error\",\"code\":400}}",
+			want:   true,
+		},
+		{
 			// code=11148：客户端会话的 tool_call / tool_result 配对不上（如 assistant
 			// 带 tool_calls 而缺对应的 role=tool，或 tool_call_id 对不上）。
 			// 证：历史上真实客户端 192.168.1.10 在 2026-10-15 / 10-16 连续触发（每次 3 条一组，

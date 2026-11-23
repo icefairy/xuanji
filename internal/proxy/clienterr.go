@@ -131,6 +131,19 @@ var clientErrReasons = []string{
 	// 注意：这里取的是上游自己给的**具体** type/文案，不是通用外壳。
 	"tools_unsupported",
 	"不支持外部工具定义",
+	// 客户端历史消息里的 assistant tool_call.arguments 不是合法 JSON。
+	//
+	// 2026-11-23 实测 agnes 系（4 个账号，共 16 次 400）：
+	//   message=***.BadRequestError: OpenAIException -
+	//     {"message":"Assistant tool call ***.arguments must be valid JSON.",
+	//      "type":"BadRequest","code":400}
+	//
+	// 判据：同批 agnes 系当天有 90 次 200，上游健康；这是请求体结构问题。
+	// 不归入本表的后果：4 个 agnes 上游被依次 mark_failed，5 次即 dead。
+	//
+	// 注意：取的是“arguments 必须是合法 JSON”这个**具体**原因，
+	// 而不是外层那个通用的 type=invalid_request_error。
+	"arguments must be valid json",
 	// code=11148（与 11133 同一套后端）：客户端会话的 tool_call / tool_result 配对不上
 	// （assistant 带 tool_calls 但缺对应的 role=tool，或 tool 的 tool_call_id 对不上）。
 	//
