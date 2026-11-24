@@ -189,7 +189,26 @@ func isClientRequestError(status int, respBody []byte) bool {
 	}
 	// 鉴权/配额类不算：key 无效、余额不足是上游账号状态，不会因换请求而自愈。
 	switch status {
-	case http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden:
+	case http.StatusUnauthorized, http.StatusPaymentRequired:
+		return false
+	case http.StatusForbidden:
+		// 403 里混着两类，必须分清（ 2026-11-24 实测 vercel AI Gateway）：
+		//   a) key 无效 / 账号被封 / 欠费 —— 上游账号状态，换请求不会自愈 → 计上游故障
+		//   b) 该上游（对本账号套餐）不提供此模型 —— 换模型或换上游即可成功，
+		//      与 model_not_found 同性质 → 不计上游故障
+		//
+		// 为什么必须区分：业务 4xx 最终会调用 h.health.MarkFailure(up.Name)，那是
+		// **上游级** 健康计数。若 4 个不同模型的 403 都计入，vercel 的 fails 累到 4，
+		// 再一次就 dead，连带把 free tier 可用的模型一起拉黑。
+		//
+		// 这里只查一张**窄表**（措辞必须明确指向 model），不用 modelUnavailableReasons——
+		// 后者含 "does not exist"，会把 "API key does not exist" 误放过。
+		msg := strings.ToLower(upstreamErrorText(respBody))
+		for _, kw := range forbiddenModelUnavailableReasons {
+			if strings.Contains(msg, kw) {
+				return true
+			}
+		}
 		return false
 	}
 	msg := strings.ToLower(upstreamErrorText(respBody))
@@ -199,6 +218,23 @@ func isClientRequestError(status int, respBody []byte) bool {
 		}
 	}
 	return false
+}
+
+// forbiddenModelUnavailableReasons 是 403 里「明确指向模型级不可用」的措辞（小写子串）。
+//
+// 与 modelUnavailableReasons 的区别：那张表用于 media 链路判「换个上游会不会好」，
+// 可以接受较宽措辞；本表用于 403 的状态码开关，**必须窄**——因为 403 默认语义是
+// 「上游账号状态」（key 无效/被封/欠费），误放过的代价是把真故障当正常。
+//
+// 收录判据：措辞里必须明确出现 model，或上游给了模型级专用的 type。
+var forbiddenModelUnavailableReasons = []string{
+	// vercel AI Gateway（2026-11-24 实测）：
+	//   "Free tier users do not have access to this model. ...
+	//    or switch to a model available on the free tier: ..."
+	//   type=no_providers_available
+	"no_providers_available",
+	"do not have access to this model",
+	"not available on the free tier",
 }
 
 // upstreamErrorText 提取上游错误响应体中可判读的文本用于特征匹配：

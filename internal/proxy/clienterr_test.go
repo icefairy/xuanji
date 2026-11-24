@@ -211,6 +211,43 @@ func TestIsClientRequestError(t *testing.T) {
 			want:   false,
 		},
 		{
+			// 2026-11-24 实测 vercel AI Gateway：free tier 不提供该模型。
+			//   message="Free tier users do not have access to this model. ...
+			//            or switch to a model available on the free tier: ..."
+			//   type=no_providers_available
+			// 判据：vercel 健康探测 89 次全 healthy（上游可达、其他模型可用），
+			// 但 4 次业务请求（gemini-3.8-flash / gpt-6-luna / deepseek-v4.1-flash）全 403。
+			// 这是「该套餐不提供此模型」→ 换模型或换上游即可成功，与 model_not_found 同性质。
+			// 不归入本表的后果：4 个不同模型的 403 会让 vercel 的**上游级** fails 累到 4，
+			// 再一次就 dead，连带把 free tier 可用的模型一起拉黑。
+			name:   "vercel 403 该套餐不提供此模型（2026-11-24 实测）",
+			status: http.StatusForbidden,
+			body:   `{"error":{"message":"Free tier users do not have access to this model. Add AI Gateway credits at https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai%3Fmodal%3Dtop-up to use it (pricing: https://vercel.com/ai-gateway/models/google/gemini-3.8-flash), or switch to a model available on the free tier: https://vercel.com/ai-gateway/models?freeTier=true.","type":"no_providers_available"}}`,
+			want:   true,
+		},
+		// —— 反向保护：403 里「账号/key 级」的问题必须仍算上游故障 ——
+		{
+			// 不能因为放过「403 模型级不可用」而把 key 无效也放过。
+			name:   "403 API key 无效（仍算上游账号状态）",
+			status: http.StatusForbidden,
+			body:   `{"error":{"message":"Invalid API key provided","type":"invalid_request_error"}}`,
+			want:   false,
+		},
+		{
+			// 关键：验证没拿宽泛的 modelUnavailableReasons（含 "does not exist"）
+			// 去匹配 403，否则 "API key does not exist" 会被误放过。
+			name:   "403 API key does not exist（不得因宽泛措辞误放过）",
+			status: http.StatusForbidden,
+			body:   `{"error":{"message":"The API key does not exist","type":"authentication_error"}}`,
+			want:   false,
+		},
+		{
+			name:   "403 账号被停用（仍算上游账号状态）",
+			status: http.StatusForbidden,
+			body:   `{"error":{"message":"Your account has been suspended","type":"permission_error"}}`,
+			want:   false,
+		},
+		{
 			name:   "429 限流（走 cooldown，非本分类器）",
 			status: http.StatusTooManyRequests,
 			body:   `{"error":{"message":"rate limit exceeded"}}`,
