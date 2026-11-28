@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/icefairy/xuanji/internal/config"
 	"github.com/icefairy/xuanji/internal/router"
@@ -71,32 +70,6 @@ func (l *logRecorder) findChatStatus(t *testing.T) (int, bool) {
 // readErr 决定流读取以什么错误结束：
 //   - context.Canceled → 期望日志与 DB 都是 499
 //   - 其他（如 connection reset）→ 期望日志与 DB 都是 502
-// vendorStreamBody 按脚本产出数据，最后以指定错误结束读取。
-type vendorStreamBody struct {
-	chunks []string
-	i      int
-	err    error
-	// delay 在**首个 chunk 之前**阻塞一段时间：用于让 TTFT 明显 > 0
-	// （内存读取耗时 < 1ms，被毫秒截断后测不出）。
-	delay  time.Duration
-	waited bool
-}
-
-func (b *vendorStreamBody) Read(p []byte) (int, error) {
-	// 首个 chunk 前延迟一次（TTFT 断言用）
-	if b.delay > 0 && !b.waited {
-		b.waited = true
-		time.Sleep(b.delay)
-	}
-	if b.i < len(b.chunks) {
-		n := copy(p, b.chunks[b.i])
-		b.i++
-		return n, nil
-	}
-	return 0, b.err
-}
-func (b *vendorStreamBody) Close() error { return nil }
-
 func newStreamInterruptHandler(t *testing.T, readErr error) (*Handler, *store.Store, *logRecorder) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "xuanji.db"))

@@ -1049,6 +1049,12 @@
             <button class="sub-item" :class="{active: tab==='groups'}" @click="switchTab('groups')">组管理</button>
           </div>
         </div>
+        <div class="nav-item" :class="{active: activeGroup==='accounts'}" @mouseenter="!isTouch && openGroup('accounts')" @mouseleave="!isTouch && closeGroupSoon()">
+          <button class="group-btn" @click="clickGroup('accounts')">厂商账号<svg class="caret" viewBox="0 0 10 6" width="10" height="6"><path d="M0 0l5 6 5-6z"/></svg></button>
+          <div class="dropdown" :class="{open: openGroupName==='accounts'}" @mouseenter="!isTouch && cancelGroupClose()" @mouseleave="!isTouch && closeGroupSoon()">
+            <button class="sub-item" :class="{active: tab==='accounts'}" @click="switchTab('accounts')">账号管理</button>
+          </div>
+        </div>
         <div class="nav-item" :class="{active: activeGroup==='system'}" @mouseenter="!isTouch && openGroup('system')" @mouseleave="!isTouch && closeGroupSoon()">
           <button class="group-btn" @click="clickGroup('system')">系统<svg class="caret" viewBox="0 0 10 6" width="10" height="6"><path d="M0 0l5 6 5-6z"/></svg></button>
           <div class="dropdown" :class="{open: openGroupName==='system'}" @mouseenter="!isTouch && cancelGroupClose()" @mouseleave="!isTouch && closeGroupSoon()">
@@ -2798,7 +2804,295 @@
         </table>
       </div>
 
-      <!-- 厂商账号（账号池型上游：登录态 / 签到 / 积分） -->
+      <!-- 厂商账号（CodeBuddy 等账号池型上游：登录态 / 签到 / 积分） -->
+      <div class="tab-content" v-if="tab === 'accounts'">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+            gap: 8px;
+          "
+        >
+          <span style="color: #909399; font-size: 13px">
+            共 {{ vendorAccounts.length }} 个账号
+            <template v-if="vendorHasSignin">
+              · 每日自动签到窗口
+              {{ checkinInfo.window_start }}–{{ checkinInfo.window_end }}
+              （{{ checkinInfo.timezone }}，窗口内随机时刻）
+            </template>
+          </span>
+          <span style="display: flex; gap: 8px; align-items: center">
+            <label
+              v-if="vendorHasSignin"
+              style="display: flex; align-items: center; gap: 4px; font-size: 13px"
+              :title="'关闭后所有账号都停止自动签到（数据库键 ' + autoCheckinKey + '）'"
+            >
+              <input type="checkbox" v-model="autoCheckinGlobal" @change="toggleGlobalCheckin" />
+              全局自动签到
+            </label>
+            <button class="btn" @click="loadVendorAccounts">刷新</button>
+            <!-- OAuth 登录：一次给出「国内版 / 国际版」两条授权链接，用户点自己账号那条即可 -->
+            <button class="btn" v-if="vendorCanOAuth" @click="openOAuthLogin">
+              {{ currentVendor === 'qoder' ? '添加账号' : 'OAuth 登录' }}
+            </button>
+            <button class="btn" v-if="vendorCanManualImport" @click="openAddAccountDialog">
+              + 手工导入
+            </button>
+            <!-- 厂商切换放在最右侧：它是「看哪一家」的全局视图切换，
+                 与左侧那组「对当前厂商做什么」的动作按钮不是一类。 -->
+            <select
+              v-model="currentVendor"
+              @change="onVendorChange"
+              style="padding: 4px 8px; font-size: 13px"
+              title="切换厂商账号池"
+            >
+              <option v-for="v in vendorList" :key="v" :value="v">{{ vendorDisplay(v) }}</option>
+            </select>
+          </span>
+        </div>
+
+        <div
+          v-if="oauthLogin.url || oauthLogin.error || oauthLogin.status || oauthLogin.platforms.length"
+          style="
+            background: #ecf5ff;
+            border: 1px solid #b3d8ff;
+            border-radius: 4px;
+            padding: 12px;
+            margin-bottom: 12px;
+            font-size: 13px;
+            line-height: 1.8;
+          "
+        >
+          <div style="font-weight: 600">
+            OAuth 登录{{ oauthLogin.pending ? '（等待完成...）' : '' }}
+          </div>
+          <div v-if="oauthLogin.status" style="color: #606266">{{ oauthLogin.status }}</div>
+          <!-- CodeBuddy 一次返回国内版/国际版两条授权链接：平台端点写死在代码里，
+               用户只需点自己账号所在平台那条，不用手填任何地址。 -->
+          <div v-if="oauthLogin.platforms.length" style="margin: 6px 0">
+            <div style="margin-bottom: 4px">选择你账号所在的平台，在任意设备浏览器打开：</div>
+            <div v-for="p in oauthLogin.platforms" :key="p.state" style="margin: 4px 0">
+              <a
+                :href="p.auth_url"
+                target="_blank"
+                style="color: #409eff"
+                @click="oauthPickPlatform(p)"
+                >{{ p.label }}</a
+              >
+              <span v-if="oauthLogin.state === p.state" style="color: #67c23a">（正在等待该平台授权）</span>
+              <div style="word-break: break-all; color: #909399; font-size: 12px">{{ p.auth_url }}</div>
+            </div>
+          </div>
+          <div style="margin: 6px 0; word-break: break-all" v-if="oauthLogin.url && !oauthLogin.platforms.length">
+            在任意设备浏览器打开：
+            <a :href="oauthLogin.url" target="_blank" style="color: #409eff"
+              >{{ oauthLogin.url }}</a
+            >
+          </div>
+          <!-- 设备码登录需要用户看到并输入配合码（浏览器未自动带入时） -->
+          <div v-if="oauthLogin.userCode" style="margin: 6px 0">
+            设备码：
+            <b style="font-family: monospace; font-size: 15px; letter-spacing: 1px"
+              >{{ oauthLogin.userCode }}</b
+            >
+            <span style="color: #909399">（若页面未自动填入，请手动输入）</span>
+          </div>
+          <div v-if="oauthLogin.error" style="color: #f56c6c">
+            {{ oauthLogin.error }}
+          </div>
+          <div style="display: flex; gap: 8px; margin-top: 6px">
+            <button class="btn" @click="oauthStopPolling('')">关闭</button>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>账号</th>
+              <th v-if="vendorHasPlatform">平台</th>
+              <th>状态</th>
+              <th v-if="vendorHasSignin">{{ currentVendor === 'codebuddy' ? '签到 / 每日活跃' : '今日签到' }}</th>
+              <th v-if="vendorHasCredits">积分余额</th>
+              <th style="width: 92px" title="选号权重：数值越大越常被选中（按比例分配）。同权重即均匀轮询。">权重</th>
+              <th>令牌有效期</th>
+              <th>用量</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in vendorAccounts">
+              <td>{{ a.name || '-' }}</td>
+              <td>
+                <div style="font-size: 12px; color: #606266">
+                  {{ a.nickname || '-' }}
+                </div>
+                <div style="font-size: 11px; color: #c0c4cc">
+                  {{ (a.uid || '').slice(0, 8) }}
+                </div>
+              </td>
+              <!-- 平台：CodeBuddy 国内版与国际版是两套独立部署（token 平台绑定），
+                   混装在一个池里必须能一眼区分。按账号 domain 自动推断。 -->
+              <td v-if="vendorHasPlatform">
+                <span
+                  class="badge"
+                  :class="a.platform === 'international' ? 'badge-blue' : 'badge-orange'"
+                  :title="a.domain || '未知认证域'"
+                  >{{ a.platform_name || '未知' }}</span
+                >
+              </td>
+              <td>
+                <span v-if="!a.enabled" class="badge badge-gray">禁用</span>
+                <span v-else-if="a.cooling_down" class="badge badge-orange"
+                  :title="'429 冷却中，至 ' + fmtTime(a.cooldown_until)"
+                  >冷却中</span
+                >
+                <span
+                  v-else-if="a.credit_exhausted"
+                  class="badge badge-red"
+                  title="积分已耗尽，池模式会跳过该账号"
+                  >积分耗尽</span
+                >
+                <span v-else class="badge badge-green">可用</span>
+                <span
+                  v-if="a.token_acr_known && a.token_acr !== 0"
+                  class="badge badge-red"
+                  title="access_token 的 acr=1（认证上下文等级异常）。实测这类账号会被上游限制对话权限：所有请求返回 11128 request illegal，但账号信息与令牌刷新均正常。建议在官网重新登录或改用其他账号。"
+                  >acr={{ a.token_acr }}</span
+                >
+                <span
+                  v-if="a.token_expiring_soon"
+                  class="badge badge-orange"
+                  title="令牌即将过期，下次使用前自动刷新"
+                  >待刷新</span
+                >
+              </td>
+              <td v-if="vendorHasSignin">
+                <!-- 国际版没有签到活动（daily-checkin 恒返回 10001），官方奖励是
+                     「Daily Active：当天用客户端聊过 → 次日发 30 credits」。
+                     这里只展示只读观测结果，不伪造任何客户端行为。 -->
+                <template v-if="a.platform === 'international'">
+                  <span
+                    v-if="dailyActiveSummary(a).checked"
+                    class="badge"
+                    :class="dailyActiveSummary(a).credits > 0 ? 'badge-green' : 'badge-gray'"
+                    :title="dailyActiveSummary(a).title"
+                    >{{ dailyActiveSummary(a).label }}</span
+                  >
+                  <span v-else class="badge badge-gray" title="每日 10 点后自动观测；也可点「活跃」立即查"
+                    >未观测</span
+                  >
+                  <div
+                    v-if="dailyActiveSummary(a).days"
+                    style="font-size: 11px; color: #909399; margin-top: 2px"
+                  >
+                    {{ dailyActiveSummary(a).days }}
+                  </div>
+                </template>
+                <span
+                  v-else
+                  class="badge"
+                  :class="a.today_checked_in ? 'badge-green' : 'badge-gray'"
+                  >{{ a.today_label }}</span
+                >
+              </td>
+              <td v-if="vendorHasCredits">
+                <span
+                  v-if="a.usage_total > 0"
+                  :title="a.credit_checked_at ? '积分数据刷新于 ' + fmtTime(a.credit_checked_at) : '积分尚未查询过'"
+                >
+                  <b>{{ a.usage_left }}</b> / {{ a.usage_total }}
+                </span>
+                <span v-else style="color: #c0c4cc" title="点「积分」查询余额"
+                  >未查询</span
+                >
+              </td>
+              <!-- 权重：原地编辑，失焦或回车即保存。
+                   用**原生 input type=number**，跟上游管理那栏同一个写法。
+                   之前用的 el-input-number 是 Element Plus 组件，但这个页面
+                   根本没加载 Element Plus（Vue2 + 裸 new Vue，无任何组件注册），
+                   那个标签渲染出来就是空的——列头有权重、单元格什么都没有。
+                   下限 1 上限 100，与后端 NormalizeWeight 一致。
+                   v-model.number 在输入时就更新 a.weight，@change 把它传给
+                   saveWeight(a, a.weight) 落库。 -->
+              <td>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  style="
+                    width: 64px;
+                    padding: 2px 4px;
+                    border: 1px solid #dcdfe6;
+                    border-radius: 4px;
+                    font-size: 13px;
+                  "
+                  v-model.number="a.weight"
+                  @change="saveWeight(a, a.weight)"
+                  title="选号权重：数值越大越常被选中（按比例分配），同权重即均匀轮询。改完失焦即生效。"
+                />
+              </td>
+              <td style="font-size: 12px; color: #606266">
+                {{ a.expires_at ? fmtTime(a.expires_at) : '-' }}
+              </td>
+              <td>
+                <b
+                  :style="{
+                    color: a.today_calls > 0 ? '#e6a23c' : '#606266',
+                  }"
+                  >{{ a.today_calls || 0 }}</b
+                >
+                <span style="font-size: 11px; color: #909399"> 次</span>
+                <div style="font-size: 11px; color: #909399; margin-top: 2px">
+                  累计 {{ a.use_count || 0 }} 次
+                </div>
+              </td>
+              <td>
+                <span style="display: flex; gap: 4px; flex-wrap: wrap">
+                  <button class="btn" @click="accountAction(a, 'test')" :title="currentVendor === 'codebuddy' ? '刷新令牌 + 查积分，成功后解除冷却' : (currentVendor === 'qoder' ? '读取本机登录态并探测，成功后解除冷却' : '刷新令牌并探测上游，成功后解除冷却')">测试</button>
+                  <button class="btn" v-if="a.has_refresh_token" @click="copyRefreshToken(a)" title="复制 refresh_token，可粘贴到另一套实例「+ 手工导入」搬运账号">复制RT</button>
+                  <template v-if="vendorHasSignin">
+                    <template v-if="a.platform === 'international'">
+                      <button
+                        class="btn"
+                        @click="accountAction(a, 'daily-active')"
+                        title="立即观测一次：对比资源包快照，看是否新增 Daily Active 奖励包（只读，不发起对话）"
+                      >活跃</button>
+                    </template>
+                    <template v-else>
+                      <button class="btn" @click="accountAction(a, 'status')" title="查询今日签到状态（不签到）">状态</button>
+                      <button class="btn btn-primary" @click="accountAction(a, 'checkin')" title="立即执行一次签到">签到</button>
+                    </template>
+                  </template>
+                  <button class="btn" v-else-if="vendorHasCredits" @click="accountAction(a, 'credits')" title="刷新积分余额">积分</button>
+                  <button class="btn" v-else-if="currentVendor === 'qoder'" @click="accountAction(a, 'credits')" title="查询官方额度（免费模型不依赖额度）">额度</button>
+                  <button class="btn" @click="accountAction(a, 'toggle')" title="启用 / 禁用">
+                    {{ a.enabled ? '禁用' : '启用' }}
+                  </button>
+                  <button class="btn btn-danger" @click="accountAction(a, 'delete')">删除</button>
+                </span>
+              </td>
+            </tr>
+            <tr v-if="!vendorAccounts.length">
+              <td
+                :colspan="(vendorHasSignin ? 9 : 8) + (vendorHasPlatform ? 1 : 0)"
+                style="text-align: center; color: #909399; padding: 24px"
+              >
+                暂无账号。
+                <template v-if="currentVendor === 'codebuddy'">点「OAuth 登录」扫码登录添加账号。</template>
+                <template v-else-if="currentVendor === 'qoder'">点「添加账号」完成浏览器设备码授权，账号凭据由网关自行保管（无需安装 qodercli）。</template>
+                <template v-else>点「+ 手工导入」填入 refresh token 添加账号。</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 系统设置 -->
       <div class="tab-content" v-if="tab === 'settings'">
         <div
           style="
@@ -3032,6 +3326,7 @@
             <option value="pi">pi agent</option>
             <option value="hermes">Hermes agent</option>
             <option value="opencode">opencode</option>
+            <option value="codebuddy">CodeBuddy CLI</option>
             <option value="custom">自定义…</option>
             <option value="none">不设置（Go 默认）</option>
           </select>
@@ -3381,8 +3676,10 @@
         <div style="color: #6f6860; font-size: 12px; margin-top: 4px">
           可编辑项：上游请求超时(秒)、故障冷却(分)、后台探测间隔(分)、最大重试次数、触发重试的
           HTTP 状态码(逗号分隔)、重试关键词(逗号分隔)、上游告警 Webhook 地址与触发阈值。保存后自动热重载生效。<br />
+          「厂商账号 429 冷却」：<code>upstream.&lt;厂商&gt;.cooldown_429</code>（单位秒，默认 60）。
+          账号池收到 429 后该账号暂停多久；上游 429 多为「模型繁忙」，不宜设过长，否则单账号场景下整个池会空转。<br />
           「清理孤儿配置项」用于批量删掉上游已删除、但 config 表中仍残留的
-          upstream.&lt;上游名&gt;.* 键（如 per_model_billing）。含 server./admin. 关键键不会被删除。
+          upstream.&lt;上游名&gt;.* 键（如 per_model_billing / vendor）。含 server./admin. 关键键不会被删除。
         </div>
 
         <div
@@ -3523,11 +3820,22 @@
             <label>Base URL</label
             ><input
               v-model="addForm.base_url"
-              placeholder="需带完整版本前缀。gemini: https://generativelanguage.googleapis.com/v1beta；其他如 https://api.xxx.com/v1 或 /api/v3 /v2 /api/paas/v4"
+              :placeholder="
+                upstreamIsVendorPool(addForm.type, addForm.vendor)
+                  ? '账号池上游可不填（转发端点内置）；仅健康探测用，建议填 https://copilot.tencent.com/v2'
+                  : '需带完整版本前缀。gemini: https://generativelanguage.googleapis.com/v1beta；其他如 https://api.xxx.com/v1 或 /api/v3 /v2 /api/paas/v4'
+              "
             />
           </div>
-          <div class="form-group">
+          <div class="form-group" v-if="!upstreamIsVendorPool(addForm.type, addForm.vendor)">
             <label>API Key</label><input v-model="addForm.api_key" />
+          </div>
+          <div class="form-group" v-else>
+            <label>API Key</label>
+            <div style="color: #909399; font-size: 12px; line-height: 1.6">
+              不需要填：账号池上游的凭证来自「厂商账号」页里导入/登录的账号，
+              由网关自动选号、自动刷新令牌。
+            </div>
           </div>
           <div class="form-group">
             <label>类型</label
@@ -3538,7 +3846,25 @@
               <option value="ollama">ollama</option>
               <option value="gemini">gemini（自动转换）</option>
               <option value="opencode">opencode（Zen 免费层适配）</option>
+              <option value="qoder">qoder（账号池·COSY 签名）</option>
             </select>
+          </div>
+          <div class="form-group" v-if="upstreamIsVendorPool(addForm.type, addForm.vendor)">
+            <label>厂商标识 (vendor)</label
+            ><input
+              v-model="addForm.vendor"
+              placeholder="codebuddy / cline / qoder"
+            />
+          </div>
+          <!-- 厂商后端地址**不提供输入框**：CodeBuddy 国内版/国际版端点已写死在
+               internal/provider/codebuddy（按账号 domain 自动选择），
+               用户不需要、也无法在这里填错地址。 -->
+          <div class="form-group" v-if="upstreamIsVendorPool(addForm.type, addForm.vendor)">
+            <label>厂商后端</label>
+            <div style="color: #909399; font-size: 12px; line-height: 1.6">
+              自动选择：国内版账号走 copilot.tencent.com，国际版账号走
+              www.codebuddy.ai（内置，无需填写）
+            </div>
           </div>
           <div class="form-group">
             <label>成本层级</label
@@ -3580,7 +3906,22 @@
               <option value="ollama">ollama</option>
               <option value="gemini">gemini（自动转换）</option>
               <option value="opencode">opencode（Zen 免费层适配）</option>
+              <option value="qoder">qoder（账号池·COSY 签名）</option>
             </select>
+          </div>
+          <div class="form-group" v-if="upstreamIsVendorPool(editForm.type, editForm.vendor)">
+            <label>厂商标识 (vendor)</label
+            ><input
+              v-model="editForm.vendor"
+              placeholder="codebuddy / cline / qoder"
+            />
+          </div>
+          <div class="form-group" v-if="upstreamIsVendorPool(editForm.type, editForm.vendor)">
+            <label>厂商后端</label>
+            <div style="color: #909399; font-size: 12px; line-height: 1.6">
+              自动选择：国内版账号走 copilot.tencent.com，国际版账号走
+              www.codebuddy.ai（内置，无需填写）
+            </div>
           </div>
           <div class="form-group">
             <label>Base URL</label><input v-model="editForm.base_url" />
@@ -4063,7 +4404,7 @@
         <div class="modal-content" style="max-width: 440px">
           <h3>编辑配置</h3>
           <div class="form-group">
-            <label>配置项</label><input :value="configForm.key" :disabled="!configFormIsNew" :placeholder="configFormIsNew ? '如 upstream.foo.per_model_billing' : ''" @input="configForm.key = $event.target.value" />
+            <label>配置项</label><input :value="configForm.key" :disabled="!configFormIsNew" :placeholder="configFormIsNew ? '如 upstream.codebuddy.vendor' : ''" @input="configForm.key = $event.target.value" />
           </div>
           <div class="form-group">
             <label>新值</label
@@ -4176,6 +4517,11 @@
         var HERMES_UA = "hermes-cli/0.20.2";
         // opencode（sst/opencode v1.18.21）核心 UA：opencode/<channel>/<version>/<client>
         var OPENCODE_UA = "opencode/latest/1.18.21/cli";
+        // CodeBuddy CLI 官方 UA 格式（2026-11-09 实测 codebuddy 2.178.1 发出
+        // `CLI/2.178.1 CodeBuddy/2.178.1`）：CLI/<版本> CodeBuddy/<版本>。
+        // 该格式自 2.158.0 起未变。版本号与后端 codebuddy.DefaultCLIVersion 保持一致
+        // （后端默认还会自动探测本机已装 CLI 的最高版本）。
+        var CODEBUDDY_UA = "CLI/2.178.1 CodeBuddy/2.178.1";
 
         // === MODEL_EVAL_BEGIN（自动生成，勿手改；用 scripts/gen_model_eval_map.sh 更新）===
         // 模型评测数据（138 题八维题库，来源 /data/codes/model-eval）。
@@ -4249,6 +4595,33 @@
             // 上游管理：勾选批量删除的选中项（上游名列表）
             selectedUpstreams: [],
             rules: [],
+            // 厂商账号（CodeBuddy / Qoder 等账号池型上游）
+            vendorAccounts: [],
+            // 服务端已落库的账号权重（按 id 索引），权重输入框失败回滚用。loadVendorAccounts 里填。
+            vendorWeightSaved: {},
+            currentVendor: "codebuddy",
+            // 厂商账号页**在下拉里展示**的厂商清单与显示名。
+            // 隐藏某厂商 = 从这里去掉（池实现、后端接口、库中账号全部保留，随时可恢复）。
+            // 2026-09-22：cline 免费额度耗尽、其 CLI 亦不可用，用户决定暂时放弃该功能 → 隐藏。
+            vendorList: ["codebuddy", "qoder"],
+            vendorNames: {
+              codebuddy: "CodeBuddy",
+              cline: "Cline",
+              qoder: "Qoder",
+            },
+            // 各厂商账号池的差异集中描述（新增厂商时优先改这里，而不是到处硬编码厂商名）：
+            //   signin      是否有「每日签到」概念（决定是否显示签到窗口与全局签到开关）
+            //   importMode  导入方式：manual=填 refresh_token / local=读本机登录态
+            //   checkinKey  全局自动签到的数据库键（各厂商独立，不能共用）
+            vendorProfiles: {
+              codebuddy: { signin: true, importMode: "manual", checkinKey: "vendor.codebuddy.auto_checkin" },
+              cline: { signin: false, importMode: "manual" },
+              // Qoder 无签到；登录态与本机 machine_id 绑定，只能导入本机那一个账号。
+              qoder: { signin: false, importMode: "local" },
+            },
+            checkinInfo: { window_start: "05:00", window_end: "09:00", timezone: "Asia/Shanghai" },
+            autoCheckinGlobal: true,
+            oauthLogin: { url: "", state: "", platform: "", pending: false, error: "", status: "", timer: null, userCode: "", pollPath: "", errors: 0, platforms: [] },
             // 对话调试
             chatModel: "",
             chatParams: {
@@ -4346,6 +4719,7 @@
               "retry.retry_keywords",
               "proxy.cooldown_seconds",
               "proxy.cooldown_upstreams",
+              "upstream.codebuddy.cooldown_429",
               "proxy.normalize_developer_role",
               "alert.webhook_url",
               "alert.consecutive_fails",
@@ -4660,6 +5034,8 @@ curl -sS "$BASE/v1/messages" \\
               tier: "free",
               models: "[]",
               model_mapping: "{}",
+              vendor: "",
+              vendor_endpoint: "",
             },
             showEditDialog: false,
             editForm: {
@@ -4718,6 +5094,35 @@ curl -sS "$BASE/v1/messages" \\
             backupLoading: false,
           },
           methods: {
+            // dailyActiveSummary 汇总某账号最近几天的 Daily Active 观测，供签到列展示。
+            //
+            // 国际版没有签到接口：官方奖励是「当天通过客户端发起过对话 → 次日自动
+            // 发放 30 credits」，到账形态是一个独立的 Bonus Pack。这里只展示观测结果。
+            dailyActiveSummary: function (a) {
+              var rows = (a && a.daily_active) || [];
+              if (!rows.length) return { checked: false };
+              var latest = rows[0];
+              var total = 0,
+                daysWith = 0;
+              rows.forEach(function (r) {
+                total += r.bonus_credits || 0;
+                if ((r.bonus_credits || 0) > 0) daysWith++;
+              });
+              return {
+                checked: true,
+                credits: latest.bonus_credits || 0,
+                label: latest.bonus_credits > 0 ? "+" + latest.bonus_credits + " 积分" : "无新增",
+                title:
+                  latest.date_key +
+                  " 观测：新增奖励包 " + (latest.bonus_count || 0) + " 个 / " +
+                  (latest.bonus_credits || 0) + " 积分；当天网关调用 " +
+                  (latest.calls || 0) + " 次",
+                days:
+                  rows.length > 1
+                    ? "近 " + rows.length + " 天共 " + total + "，到账 " + daysWith + " 天"
+                    : "",
+              };
+            },
             // 规则列表上游状态类：绿=正常，红=黑名单/禁用/不可用，橙=降级，灰=未知
             ruleUpstreamClass: function (r, ui) {
               if (!r.fast_fail || r.fast_fail.length !== r.upstreams.length) {
@@ -5550,6 +5955,7 @@ curl -sS "$BASE/v1/messages" \\
                 })
                 .catch(function () {});
             },
+            // ---- 厂商账号（CodeBuddy / Cline / Qoder） ----
             // 时间戳（毫秒）格式化为本地可读时间
             // 时间戳（毫秒）格式化为本地可读时间
             fmtTime: function (ms) {
@@ -5571,6 +5977,393 @@ curl -sS "$BASE/v1/messages" \\
                 p(d.getMinutes())
               );
             },
+            loadVendorAccounts: function () {
+              var self = this;
+              return self
+                .api("/admin/vendor-accounts?vendor=" + encodeURIComponent(self.currentVendor || "codebuddy"))
+                .then(function (r) {
+                  var d = r.data || {};
+                  self.vendorAccounts = d.accounts || [];
+                  if (d.checkin) self.checkinInfo = d.checkin;
+                  // 记一份「服务端当前值」：权重输入框的 v-model 在输入时就改 a.weight，
+                  // 保存失败要回滚的是服务端值，不是被 v-model 污染过的新值。
+                  self.vendorWeightSaved = (d.accounts || []).reduce(function (m, a) {
+                    m[a.id] = a.weight;
+                    return m;
+                  }, {});
+                  // 全局开关从 config 读（非 vendor-accounts 接口返回）
+                  return self.api("/admin/config").then(function (cr) {
+                    var cfg = cr.data || {};
+                    var v = cfg[self.autoCheckinKey];
+                    // 未配置视为开启（与后端默认一致）
+                    self.autoCheckinGlobal = !(v === "false" || v === "0");
+                  });
+                })
+                .catch(function () {});
+            },
+            onVendorChange: function () {
+              // 切换厂商时清空旧列表，避免上一家的账号残留在表里
+              this.vendorAccounts = [];
+              this.loadVendorAccounts();
+            },
+            // 导入本机账号已不是 Qoder 的主路径（主路径是设备码登录），
+            // 保留为兼容工具：仅当本机装了 qodercli 并已登录时可用。
+            importQoderLocal: function () {
+              var self = this;
+              if (
+                !confirm(
+                  "将从本机 qodercli 登录态导入（或刷新）账号。\n\n" +
+                    "注意：Qoder 登录态与本机绑定，无法导入其它机器的账号。\n" +
+                    "若已存在同 uid 账号，则更新其登录态。继续？",
+                )
+              )
+                return;
+              self
+                .api("/admin/vendor-accounts/import-qoder", {
+                  method: "POST",
+                  body: {},
+                })
+                .then(function (r) {
+                  var d = r.data || {};
+                  alert(
+                    (d.action === "updated" ? "账号登录态已更新" : "账号已导入") +
+                      "\n账号：" + (d.name || "-") +
+                      "\n邮箱：" + (d.email || "-") +
+                      (d.credits && d.credits.remaining != null
+                        ? "\n官方额度剩余：" + d.credits.remaining + " / " + (d.credits.total || 0)
+                        : ""),
+                  );
+                  self.loadVendorAccounts();
+                })
+                .catch(function () {});
+            },
+            toggleGlobalCheckin: function () {
+              var self = this;
+              var body = {};
+              body[self.autoCheckinKey] = self.autoCheckinGlobal ? "true" : "false";
+              self
+                .api("/admin/config", { method: "PUT", body: body })
+                .then(function () {})
+                .catch(function () {
+                  self.autoCheckinGlobal = !self.autoCheckinGlobal; // 失败回滚
+                });
+            },
+            // 保存账号权重。原地编辑：改动立刻生效，不需要点保存按钮。
+            //
+            // 不刷新整张表：原生 input 自己已经显示了新值，重新 load 会让
+            // 整列闪一下、还可能把用户正在编辑的另一行输入重置。只在失败时提示
+            // 并回滚输入框的显示值。
+            saveWeight: function (a, val) {
+              var self = this;
+              if (val === undefined || val === null || val === "") return;
+              var w = parseInt(val, 10);
+              if (isNaN(w)) return;
+              if (w < 1) w = 1;
+              if (w > 100) w = 100;
+              // 注意：v-model.number 在输入时**已经**把 a.weight 改成了新值，
+              // 所以这里不能再拿 a.weight 当「旧值」比——那样 w===a.weight 恒真，
+              // 直接 return 永远不保存。改跟「服务端落库值」比。
+              var prev = (self.vendorWeightSaved && self.vendorWeightSaved[a.id] != null)
+                ? self.vendorWeightSaved[a.id] : a.weight;
+              if (w === prev) return;
+              a.weight = w;
+              self
+                .api("/admin/vendor-accounts/" + a.id + "/toggle", {
+                  method: "POST",
+                  body: { weight: w },
+                })
+                .then(function (r) {
+                  var d = r.data || {};
+                  // 后端会把越界值夹回合法区间，以服务端返回的为准
+                  var finalW = (d.weight != null) ? d.weight : w;
+                  a.weight = finalW;
+                  if (self.vendorWeightSaved) self.vendorWeightSaved[a.id] = finalW;
+                  self.$message &&
+                    self.$message({
+                      message: "权重已保存：" + a.weight,
+                      type: "success",
+                      duration: 1200,
+                    });
+                })
+                .catch(function () {
+                  a.weight = prev;
+                  self.$message &&
+                    self.$message({ message: "权重保存失败，已回滚", type: "error" });
+                });
+            },
+            accountAction: function (a, action) {
+              // 账号操作：test / credits / status / checkin / toggle / delete
+              var self = this;
+              var body = undefined;
+              if (action === "toggle") {
+                body = { enabled: !a.enabled };
+              } else if (action === "delete") {
+                if (!confirm("确定删除账号「" + (a.name || a.uid) + "」？此操作不可恢复。")) {
+                  return;
+                }
+              } else if (action === "checkin") {
+                if (!confirm("立即为「" + (a.name || a.uid) + "」执行签到？")) return;
+              }
+              self
+                .api("/admin/vendor-accounts/" + a.id + "/" + action, {
+                  method: "POST",
+                  body: body,
+                })
+                .then(function (r) {
+                  var d = r.data || {};
+                  if (action === "test") {
+                    // 深度探测结果：ok=false 表示账号**真的不能对话**（11128 封禁 /
+                    // 429 限流 / 模型下线），此时 error 里是上游原始原因。
+                    if (d.ok === false) {
+                      alert(
+                        "账号：" + (a.name || a.uid) +
+                          "\n测试失败（账号当前不可用）" +
+                          (d.probed ? "［已发真实对话请求］" : "") +
+                          "\n原因：" + (d.error || "未知") +
+                          "\n\n冷却未被清除。若确认账号已在其他端恢复，请先修复后重试。"
+                      );
+                    } else {
+                      alert(
+                        "账号：" + (a.name || a.uid) +
+                          "\n测试通过" +
+                          (d.probed ? "（真实对话请求，模型 " + (d.probe_model || "-") + "）" : "（仅令牌校验）") +
+                          "\n剩余积分：" + (d.usage_left != null ? d.usage_left : "-") +
+                          " / " + (d.usage_total != null ? d.usage_total : "-") +
+                          "\n今日消耗：" + (d.today_used != null ? d.today_used : "-") +
+                          (d.warning ? "\n警告：" + d.warning : "") +
+                          "\n\n已清除冷却。"
+                      );
+                    }
+                  } else if (action === "credits") {
+                    alert(
+                      "账号：" + (a.name || a.uid) +
+                        "\n剩余积分：" + (d.usage_left != null ? d.usage_left : "-") +
+                        " / " + (d.usage_total != null ? d.usage_total : "-") +
+                        "\n今日消耗：" + (d.today_used != null ? d.today_used : "-") +
+                        (d.warning ? "\n警告：" + d.warning : "")
+                    );
+                  } else if (action === "status") {
+                    alert(
+                      "账号：" + (a.name || a.uid) +
+                        "\n今日已签到：" + (d.today_checked_in ? "是" : "否") +
+                        "\n签到活动有效：" + (d.active ? "是" : "否")
+                    );
+                  } else if (action === "checkin") {
+                    alert(
+                      "账号：" + (a.name || a.uid) +
+                        "\n签到" + (d.already_checked_in ? "：今日已签过" : "成功") +
+                        "\n日期：" + (d.date || "-") +
+                        (d.msg ? "\n上游：" + d.msg : "")
+                    );
+                  }
+                  self.loadVendorAccounts();
+                })
+                .catch(function () {});
+            },
+            // 复制 refresh_token：服务端取回明文写入剪贴板（用于多套实例之间搬运账号）。
+            copyRefreshToken: function (a) {
+              var self = this;
+              self
+                .api("/admin/vendor-accounts/" + a.id + "/token", { method: "POST" })
+                .then(function (r) {
+                  var d = r.data || {};
+                  if (!d.refresh_token) {
+                    alert("该账号没有 refresh_token，无法复制。");
+                    return;
+                  }
+                  var msg =
+                    "已复制「" + (d.name || "-") +
+                    "」的 refresh_token。\n可在另一套实例点「+ 手工导入」粘贴该 token 完成搬运。";
+                  if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(d.refresh_token).then(function () {
+                      alert(msg);
+                    });
+                  } else {
+                    var ta = document.createElement("textarea");
+                    ta.value = d.refresh_token;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand("copy");
+                    document.body.removeChild(ta);
+                    alert(msg);
+                  }
+                })
+                .catch(function () {});
+            },
+            // 手工导入：按当前厂商分派——codebuddy/cline 走 refresh_token，qoder 读本机登录态。
+            openAddAccountDialog: function () {
+              var self = this;
+              var vendor = self.currentVendor;
+              if (vendor === "qoder") {
+                self.importQoderLocal();
+                return;
+              }
+              // 只需要粘贴 refresh_token：平台（国内/国际）由后端按 token 自动识别，
+              // 端点已写死在代码里，用户不需要填任何地址。
+              var rt2 = prompt(
+                "请输入 refresh_token（国内版/国际版 CodeBuddy 客户端登录态均可，平台自动识别）"
+              );
+              if (!rt2) return;
+              var name2 = prompt("给这个账号起个名字（可留空）") || "";
+              self
+                .api("/admin/vendor-accounts", {
+                  method: "POST",
+                  body: { vendor: vendor, name: name2, refresh_token: rt2 },
+                })
+                .then(function (r) {
+                  var d = r.data || {};
+                  alert(d.created ? "账号已添加" : "账号登录态已更新");
+                  self.loadVendorAccounts();
+                })
+                .catch(function () {});
+            },
+            // OAuth 登录：拉 authUrl → 轮询进度。
+            // 轮询由前端驱动（每次一个很短的请求），服务端不需要等待任务或额外进程。
+            openOAuthLogin: function () {
+              var self = this;
+              // 先彻底清掉上一次会话（含定时器），避免残留 platforms/state 干扰新会话
+              self.oauthStopPolling("");
+              self.oauthLogin.status = "正在向服务端申请授权链接...";
+              // 两个厂商都支持设备码登录，但流程不同：
+              //   codebuddy：start 后每次 poll 主动查一次上游
+              //   cline：start 后服务端后台跑完整个流程，前端只查进度
+              var isCline = self.currentVendor === "cline";
+              var isQoder = self.currentVendor === "qoder";
+
+              var startPath = isQoder
+                ? "/admin/vendor-oauth/qoder/start"
+                : isCline
+                  ? "/admin/vendor-oauth/cline/start?vendor=cline"
+                  : "/admin/vendor-oauth/start";
+              var pollPath = isQoder
+                ? "/admin/vendor-oauth/qoder/poll"
+                : isCline
+                  ? "/admin/vendor-oauth/cline/poll"
+                  : "/admin/vendor-oauth/poll";
+              self.oauthLogin.pollPath = pollPath;
+              self
+                .api(startPath, { method: "POST" })
+                .then(function (r) {
+                  var d = r.data || {};
+                  self.oauthLogin.status = "";
+                  if (d.ok === false) {
+                    self.oauthLogin.error = d.error || "发起登录失败";
+                    return;
+                  }
+                  var ps = d.platforms || [];
+                  self.oauthLogin.platforms = ps;
+                  self.oauthLogin.userCode = d.user_code || "";
+                  self.oauthLogin.error = "";
+                  if (ps.length) {
+                    // 多平台（CodeBuddy 国内/国际）：不自动打开，等用户点选自己那条。
+                    self.oauthLogin.url = "";
+                    self.oauthLogin.state = "";
+                    self.oauthLogin.pending = false;
+                    self.oauthLogin.status =
+                      "请点下面属于你账号的平台链接（在任意设备浏览器打开），登录后本页会自动完成添加。";
+                    return;
+                  }
+                  self.oauthLogin.url = d.auth_url || "";
+                  self.oauthLogin.state = d.state || "";
+                  self.oauthLogin.platforms = [];
+                  self.oauthLogin.pending = true;
+                  self.oauthLogin.status = d.auth_url
+                    ? "已尝试自动打开浏览器；若没有反应，请手动点击下面的链接。"
+                    : "";
+                  // window.open 可能被浏览器拦截：失败也不影响面板里手工点链接，
+                  // 因此这里只吞掉返回值，不当作错误。
+                  if (d.auth_url) {
+                    try {
+                      window.open(d.auth_url, "_blank");
+                    } catch (e) {}
+                  }
+                  self.pollOAuth();
+                })
+                .catch(function (e) {
+                  var msg = (e && e.response && e.response.data && e.response.data.error) || "发起登录失败";
+                  self.oauthLogin.error = msg;
+                });
+            },
+            // oauthPickPlatform 用户点选了某个平台的授权链接：记录该 state/平台并开始轮询。
+            // state 与平台一一对应，轮询必须带 platform，否则后端不知道该去哪个端点换令牌。
+            oauthPickPlatform: function (p) {
+              this.oauthLogin.platforms = this.oauthLogin.platforms || [];
+              this.oauthLogin.state = p.state || "";
+              this.oauthLogin.platform = p.platform || "";
+              this.oauthLogin.url = "";
+              this.oauthLogin.pending = true;
+              this.oauthLogin.error = "";
+              this.oauthLogin.status =
+                "已记录「" + (p.label || p.platform) + "」，等待浏览器中完成登录...";
+              this.pollOAuth();
+            },
+            pollOAuth: function () {
+              var self = this;
+              if (!self.oauthLogin.state) return;
+              if (self.oauthLogin.timer) clearTimeout(self.oauthLogin.timer);
+              self.oauthLogin.timer = setTimeout(function () {
+                var path = self.oauthLogin.pollPath || "/admin/vendor-oauth/poll";
+                // pollPath 可能已带 query（如 ?vendor=cline），必须用 & 续接，
+                // 否则会拼成 "...?vendor=workbuddy?state=xxx"，state 参数整个丢失
+                // → 后端报「缺少 state 参数」，轮询连续失败 5 次后自动放弃。
+                var sep = path.indexOf("?") >= 0 ? "&" : "?";
+                var q = path + sep + "state=" + encodeURIComponent(self.oauthLogin.state);
+                if (self.oauthLogin.platform) {
+                  q += "&platform=" + encodeURIComponent(self.oauthLogin.platform);
+                }
+                self
+                  .api(q)
+                  .then(function (r) {
+                    var d = r.data || {};
+                    if (d.ok) {
+                      self.oauthStopPolling();
+                      alert("登录成功" + (d.name ? "：" + d.name : ""));
+                      self.loadVendorAccounts();
+                      return;
+                    }
+                    if (d.pending) {
+                      self.oauthLogin.errors = 0;
+                      self.oauthLogin.error = "";
+                      self.pollOAuth(); // 继续轮询
+                      return;
+                    }
+                    // 终止态（超时/失败/会话已过期）：必须停掉轮询，否则会一直打后端
+                    self.oauthStopPolling(d.error || "登录失败");
+                  })
+                  .catch(function () {
+                    // 网络抖动：允许重试，但设上限，避免服务异常时无限打请求
+                    self.oauthLogin.errors = (self.oauthLogin.errors || 0) + 1;
+                    if (self.oauthLogin.errors >= 5) {
+                      self.oauthStopPolling("连续多次无法连接服务，已停止等待。请稍后重试。");
+                      return;
+                    }
+                    self.pollOAuth();
+                  });
+              }, 3000);
+            },
+            // oauthStopPolling 终止登录等待：清定时器 + 清会话标识（否则轮询会继续）。
+            // errMsg 非空时保留弹窗并展示原因（url 清掉，因为链接已无用）。
+            oauthStopPolling: function (errMsg) {
+              if (this.oauthLogin.timer) {
+                clearTimeout(this.oauthLogin.timer);
+                this.oauthLogin.timer = null;
+              }
+              this.oauthLogin.pending = false;
+              this.oauthLogin.state = "";
+              this.oauthLogin.platform = "";
+              this.oauthLogin.platforms = [];
+              this.oauthLogin.userCode = "";
+              this.oauthLogin.errors = 0;
+              this.oauthLogin.status = "";
+              if (errMsg) {
+                this.oauthLogin.url = "";
+                this.oauthLogin.error = errMsg;
+              } else {
+                this.oauthLogin.url = "";
+                this.oauthLogin.error = "";
+              }
+            },
+            // ---- 对话调试 ----
             scrollChatToBottom: function () {
               var el = this.$refs.chatList;
               if (el) el.scrollTop = el.scrollHeight;
@@ -5717,6 +6510,7 @@ curl -sS "$BASE/v1/messages" \\
               var _g = {upstreams:"core",rules:"core",chat:"core",efforts:"core",
                         logs:"monitor",metrics:"monitor",prices:"monitor",
                         apikeys:"perm",groups:"perm",
+                        accounts:"accounts",
                         tokenlimits:"system",endpoints:"system",settings:"system"};
               if (_g[name]) {
                 this.activeGroup = _g[name];
@@ -5744,6 +6538,8 @@ curl -sS "$BASE/v1/messages" \\
                   self.loadEfforts();
                 } else if (name === "tokenlimits") {
                   self.loadTokenLimits();
+                } else if (name === "accounts") {
+                  self.loadVendorAccounts();
                 } else if (name === "logs") {
                   self.loadLogs();
                 } else if (name === "metrics") {
@@ -5823,6 +6619,8 @@ curl -sS "$BASE/v1/messages" \\
                         self.uaPreset = "hermes";
                       } else if (ua === OPENCODE_UA) {
                         self.uaPreset = "opencode";
+                      } else if (ua === CODEBUDDY_UA) {
+                        self.uaPreset = "codebuddy";
                       } else if (ua === "") {
                         self.uaPreset = "none";
                       } else {
@@ -6093,6 +6891,8 @@ curl -sS "$BASE/v1/messages" \\
                 this.userAgent = HERMES_UA;
               } else if (p === "opencode") {
                 this.userAgent = OPENCODE_UA;
+              } else if (p === "codebuddy") {
+                this.userAgent = CODEBUDDY_UA;
               } else if (p === "none") {
                 this.userAgent = "";
               }
@@ -6154,6 +6954,8 @@ curl -sS "$BASE/v1/messages" \\
                     self.uaPreset = "hermes";
                   } else if (ua === OPENCODE_UA) {
                     self.uaPreset = "opencode";
+                  } else if (ua === CODEBUDDY_UA) {
+                    self.uaPreset = "codebuddy";
                   } else if (ua === "") {
                     self.uaPreset = "none";
                   } else {
@@ -6887,8 +7689,22 @@ curl -sS "$BASE/v1/messages" \\
                 tier: "free",
                 models: "",
                 model_mapping: "{}",
+                vendor: "",
+                vendor_endpoint: "",
               };
               this.showAddDialog = true;
+            },
+            // 是否显示「厂商标识 / 厂商后端」两个字段：
+            // 账号池型上游（type=qoder/codebuddy/cline，或已配 vendor 的 openai 上游）才有意义。
+            //
+            // 注意：不能只靠 vendor 是否有值来判定——新建表单 vendor 初始必为空，
+            // 那样输入框永远不出现，等于无法配置厂商标识（死锁）。因此 openai 类型
+            // 也要显示，让用户能填 codebuddy/cline 等标识（workbuddy 为历史别名）。
+            upstreamIsVendorPool: function (type, vendor) {
+              var t = (type || "").toLowerCase();
+              if (["qoder", "codebuddy", "cline", "workbuddy"].indexOf(t) >= 0) return true; // workbuddy 为历史标识，仍兼容
+              if (["openai", "openai-compatible"].indexOf(t) >= 0) return true;
+              return !!(vendor || "").trim();
             },
             openAddConfig: function () {
               this.configForm = { key: "", value: "" };
@@ -6898,8 +7714,11 @@ curl -sS "$BASE/v1/messages" \\
             doAddUpstream: function () {
               var self = this,
                 f = self.addForm;
-              if (!f.name || !f.base_url || !f.api_key) {
-                alert("请填写完整");
+              // 账号池型上游（codebuddy/cline/qoder）的凭证是账号池里的 OAuth 令牌，
+              // 不需要 api_key——强制要求它会让人以为「必须编一个假 key」。
+              var isPool = self.upstreamIsVendorPool(f.type, f.vendor);
+              if (!f.name || (!f.base_url && !isPool) || (!f.api_key && !isPool)) {
+                alert(isPool ? "请填写名称（厂商地址与凭证由账号池提供）" : "请填写完整");
                 return;
               }
               self
@@ -6915,6 +7734,10 @@ curl -sS "$BASE/v1/messages" \\
                     weight: 100,
                     models: self.normalizeModels(f.models),
                     model_mapping: f.model_mapping || "{}",
+                    // vendor / vendor_endpoint：账号池型上游（codebuddy/cline/qoder）必填 vendor，
+                    // 后端存 config 表键 upstream.<name>.vendor[_endpoint]（upstreams 表无此列）。
+                    vendor: f.vendor || "",
+                    vendor_endpoint: f.vendor_endpoint || "",
                   },
                 })
                 .then(function () {
@@ -6993,6 +7816,10 @@ curl -sS "$BASE/v1/messages" \\
                     request_override: f.request_override || "",
                     timeout: parseInt(f.timeout) || 0,
                     billing_exempt: f.billing_exempt ? 1 : 0,
+                    // vendor / vendor_endpoint：显式回传（留空=清除该键）。
+                    // 必须总是回传，否则旧的已配置值无法通过表单清空。
+                    vendor: f.vendor || "",
+                    vendor_endpoint: f.vendor_endpoint || "",
                     // 注意必须发布尔而非 0/1：后端 raw["per_model_billing"] 用 json.Unmarshal 到 bool，
                     // 数字会解析失败导致开关静默不生效
                     per_model_billing: !!f.per_model_billing,
@@ -7031,7 +7858,7 @@ curl -sS "$BASE/v1/messages" \\
                   }
                   var mapping = {};
                   var used = {};
-                  // 上游给了建议映射（把内部代号换成真实名称）
+                  // 上游给了建议映射（把内部代号换成真实名称，如 qfmodel → qoder-qwen3.8-flash）
                   // 时优先用它：这些上游的 model key 是 qfmodel/smodel 这种代号，
                   // 直接当模型名根本看不出是什么。
                   if (d.suggested_mapping && Object.keys(d.suggested_mapping).length) {
@@ -7748,6 +8575,43 @@ curl -sS "$BASE/v1/messages" \\
             },
           },
           computed: {
+            // 下拉里展示的厂商名（未在 vendorNames 登记的按原值显示，新厂商不至于空白）。
+            vendorDisplay: function () {
+              var self = this;
+              return function (v) {
+                return self.vendorNames[v] || v;
+              };
+            },
+            // 当前厂商是否有「国内版 / 国际版」两个平台（只有 CodeBuddy 系有）。
+            // 决定账号列表是否显示「平台」列。
+            vendorHasPlatform: function () {
+              return this.currentVendor === "codebuddy";
+            },
+            // 当前厂商是否支持签到（确定签到窗口 / 全局签到开关 / 签到按钮的显示）。
+            vendorHasSignin: function () {
+              var p = this.vendorProfiles[this.currentVendor];
+              return !!(p && p.signin);
+            },
+            // 当前厂商是否显示积分刷新按钮（带签到或显式声明 credits 的厂商）。
+            vendorHasCredits: function () {
+              var p = this.vendorProfiles[this.currentVendor];
+              return !!(p && (p.signin || p.credits));
+            },
+            // 全局自动签到的数据库键：按当前厂商取。
+            autoCheckinKey: function () {
+              var p = this.vendorProfiles[this.currentVendor];
+              return (p && p.checkinKey) || "vendor.codebuddy.auto_checkin";
+            },
+            // 是否显示「+ 手工导入」按钮：CodeBuddy（refresh_token）/Cline（refresh_token）
+            // 支持手工填凭证；Qoder 的凭据由设备码登录自产，只能走「添加账号」。
+            vendorCanManualImport: function () {
+              return ["codebuddy", "cline"].indexOf(this.currentVendor) >= 0;
+            },
+            // 是否显示「OAuth 登录」按钮：CodeBuddy / Cline / Qoder 有网页授权流程。
+            // CodeBuddy 一次给出国内版/国际版两条授权链接（端点写死在代码里）。
+            vendorCanOAuth: function () {
+              return ["codebuddy", "cline", "qoder"].indexOf(this.currentVendor) >= 0;
+            },
             // 对话调试可选模型：路由规则模型（含通配符）+ 通配符展开后的实际模型 + 上游 model_mapping 的客户端名
             chatModels: function () {
               var out = [];

@@ -22,6 +22,7 @@ import (
 	"github.com/icefairy/xuanji/internal/config"
 	"github.com/icefairy/xuanji/internal/health"
 	"github.com/icefairy/xuanji/internal/httputil"
+	"github.com/icefairy/xuanji/internal/provider/vendor"
 	"github.com/icefairy/xuanji/internal/router"
 	"github.com/icefairy/xuanji/internal/store"
 	"github.com/tidwall/gjson"
@@ -90,6 +91,10 @@ type Handler struct {
 	modelArrears       map[string]bool
 	modelArrearsMu     sync.RWMutex
 	arrearsModelMarker func(upstream, model, reason string) // 模型级欠费标记回调；nil 时不落库（仅内存）
+	// vendorPools 厂商账号池（type=codebuddy/cline 等账号池类型上游用）：key=厂商标识。
+	// 转发时按 up.Vendor 取池，选号/刷新令牌/换号重试。nil 时此类上游不可用。
+	vendorPools   map[string]vendor.Pool
+	vendorPoolsMu sync.RWMutex
 	// timeContext 是时间线注入的近似会话表（与 APIKey 一起做指纹），
 	// nil 时不启用。由 main 装配并在热重载时替换。
 	timeContext atomic.Pointer[TimeContextStore]
@@ -124,6 +129,29 @@ func (h *Handler) SetTimeContextStore(s *TimeContextStore) { h.timeContext.Store
 
 // timeContextStore 返回当前会话表（可能为 nil）。
 func (h *Handler) timeContextStore() *TimeContextStore { return h.timeContext.Load() }
+
+// SetVendorPool 注册一个厂商账号池（启动时由 main 装配；nil 安全）。
+func (h *Handler) SetVendorPool(vendorName string, pool vendor.Pool) {
+	if vendorName == "" || pool == nil {
+		return
+	}
+	h.vendorPoolsMu.Lock()
+	defer h.vendorPoolsMu.Unlock()
+	if h.vendorPools == nil {
+		h.vendorPools = make(map[string]vendor.Pool)
+	}
+	h.vendorPools[vendorName] = pool
+}
+
+// vendorPool 取厂商账号池；未注册返回 nil。
+func (h *Handler) vendorPool(vendorName string) vendor.Pool {
+	h.vendorPoolsMu.RLock()
+	defer h.vendorPoolsMu.RUnlock()
+	if h.vendorPools == nil {
+		return nil
+	}
+	return h.vendorPools[vendorName]
+}
 
 // New 创建转发 Handler，共享一个 60s 连接超时的 HTTP 客户端。
 // health 用于健康过滤与失败切换；为 nil 时退化为只转发路由列表第一个上游。
@@ -416,9 +444,13 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 多 system 合并：账号池型官方网关上游已移除，所有上游统一在网关侧规整。
-	if nb, changed := MergeSystemMessages(body); changed {
-		body = nb
+	// 多 system 合并：只有非「官方网关」上游需要。
+	// 官方网关的多 system 处理由服务端负责，网关侧合并会改写 messages 结构
+	// （content 数组被压成纯文本），属无依据的转换。
+	if !anyOfficialGateway(upstreams) {
+		if nb, changed := MergeSystemMessages(body); changed {
+			body = nb
+		}
 	}
 
 	candidates := h.selectCandidates(upstreams, strategy, model)
@@ -428,7 +460,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// httpFailed 记录本轮「因非连接类错误失败」的候选（上游真实故障：502/504/429…）。
 	// 清理黑名单时**排除**它们：网络恢复与这些上游是否健康无关，
 	// 它们的黑名单必须保留，否则下次请求立即重打故障上游。
-	// 2026-09-22 实测：glm-5.3-flash 候选 [某上游(超时/连接类), 基元律动系(纯 504)]，
+	// 2026-09-22 实测：glm-5.3-flash 候选 [codebuddy(超时/连接类), 基元律动系(纯 504)]，
 	// 混合失败时 cleared=4 把纯 504 上游的黑名单一并解除，单请求白耗 26 分钟
 	// （基元律动本可被 5 分钟黑名单跳过）。
 	// 只记录“已尝试过”的候选，以保证既有语义：全连接错误时仍清理所有候选（含因黑名单
@@ -470,7 +502,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 仅当响应未写出（handled=false，即连接错误/重试失败的 5xx/超时）才计入。
 		// 竖线降级哨兵错误（配额用尽换模型）也不算上游故障：上游在线，只是该模型额度耗尽。
 		if ferr != nil && !handled && h.health != nil && !errors.Is(ferr, errOrderedModelExhausted) &&
-			!errors.Is(ferr, errClientRequest) &&
+			!errors.Is(ferr, errClientRequest) && !errors.Is(ferr, vendor.ErrNoAccounts) &&
 			!strings.Contains(ferr.Error(), "rate limited") && !isClientCanceled(ferr) {
 			h.health.MarkFailure(up.Name)
 		}
@@ -491,7 +523,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 中间候选失败也记录 error_detail，供请求日志页排查（最后一个候选由 forwardOnce defer 记录）。
 		// 从错误字符串推断 status："upstream error: 429"→429，"upstream error: 5xx"→502 等，连接错误→0。
 		//
-		// 客户端断连（isClientCanceled）时按不可重试处理
+		// 为何条件里还有 isClientCanceled：客户端断连时 vendor 池返回 retryable=false
 		// （换号无意义），若只按 retryable 落库就会**完全丢失**这批失败
 		// （2026-09-27 实测：hy4-preview 日志 301 条 status=502，DB 0 条；
 		//   而 defer 路径要求 handled=true，同样不满足）——两个条件都不满足 → 一条都不落。
@@ -543,6 +575,11 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		retryCount++
 		errString := ferr.Error()
 		isRateLimit := strings.Contains(errString, "429")
+		// 无可用账号（账号侧本地状态）与本上游无关，重试同一上游必然同样失败——
+		// 与 429 同款处理：不重置索引，改为由下一轮 i++ 走到下一个候选（另一家上游）。
+		// 2026-09-18 实测：单候选时 i=-1 重置会把同一上游重试 10 次（1 个请求刷出
+		// 10 条 mark_failed），这是健康计数被放大的放大器。
+		noAccounts := errors.Is(ferr, vendor.ErrNoAccounts)
 		// 确定性 4xx（401 鉴权失败 / 403 / 404 等）：同一上游同一 key 重试结果必然相同，
 		// 重置索引毫无意义。2026-10-13 实测：mimo 回 401 Invalid API Key，2 个客户端请求
 		// 刷出 20 条 mark_failed（每个请求 fails 1..10）把上游瞬间打成 dead。
@@ -551,7 +588,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 429 限流是 per-key 的：重试同一个上游（相同 API key）必然再次 429，
 		// 不应重置索引反复打同一 key。跳过该上游，由下一轮 i++ 走到下一个候选
 		//（不同 API key）。连接类错误/5xx 等其他 retryable 错误可重置从头再试（网络可能恢复）。
-		if !isRateLimit && !deterministic4xx && i == len(candidates)-1 && retryCount < maxRetries {
+		if !isRateLimit && !noAccounts && !deterministic4xx && i == len(candidates)-1 && retryCount < maxRetries {
 			i = -1 // 下一轮循环 i++ 变为 0
 		}
 	}
@@ -588,7 +625,7 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// retryable=false（换号无意义，语义正确），主循环随即 break，最终落到本兜底，
 	// 于是向已断开的客户端写出 502 "all upstreams failed"——把客户端主动关闭
 	// 误报成上游故障。
-	// 2026-10-21 实测：11:50:51 与 22:14:14 各一次
+	// 2026-10-21 实测（workbuddy）：11:50:51 与 22:14:14 各一次
 	// `换下一个账号 ... context canceled` 紧跟一条 `upstream="" status=502`。
 	// 响应对象已失效，写不写都到不了客户端，但写了会让日志/指标多一条假的上游故障。
 	if r.Context().Err() != nil {
@@ -597,6 +634,20 @@ func (h *Handler) ChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(rec, http.StatusBadGateway, "all upstreams failed", "server_error", "upstream_unreachable")
+}
+
+// anyOfficialGateway 判断候选里是否含「厂商官方网关」上游。
+//
+// 用于 chat 入口处决定要不要做全局性的请求体转换（如 MergeSystemMessages）：
+// 只要候选里有官方网关，就不做——官方网关自己负责多 system 的规整。
+// 保守取向：宁可少改，因为对官方网关的任何多余改写都可能诱发 400。
+func anyOfficialGateway(ups []*config.Upstream) bool {
+	for _, up := range ups {
+		if up != nil && up.IsOfficialGateway() {
+			return true
+		}
+	}
+	return false
 }
 
 // realModels 返回 model 在该上游映射后的所有真实模型名；无映射时返回 [model]。
@@ -1189,6 +1240,8 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 	// reqBody 是本候选最终发往上游的请求体（下方经归一化链逐步改写），
 	// 提前声明是为了让调试日志的延迟闭包能捕获它。
 	reqBody := body
+	// dbgStreamOut 只在账号池分支赋值（换号原因 / 上游错误摘要），供调试日志携带。
+	var dbgStreamOut *streamOutcome
 	// 流式转发期间客户端提前断开（streamCopy 写响应失败）：日志状态记为 499，
 	// 避免"中断"被误记为 200 污染统计（客户端实际收到 200 头后断流）。
 	var streamInterrupted bool
@@ -1213,9 +1266,15 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 	upstreamModel := h.pickAvailableModel(up, model)
 	// dbgReq 延迟捕获本候选最终发往上游的请求体：闭包在写日志时才求值，
 	// 开关关闭时 dbg 为 nil，连闭包都不创建。
+	// 账号池路径的请求体由池内改写，defer 从 dbgStreamOut 取（见下）。
 	var dbgReq *debugUpstreamRequest
 	if dbg != nil && h.debugReady() != nil {
-		dbgReq = snapshotDebugReq(func() []byte { return reqBody })
+		dbgReq = snapshotDebugReq(func() []byte {
+			if dbgStreamOut != nil {
+				return dbgStreamOut.upstreamRequest
+			}
+			return reqBody
+		})
 	}
 	// dbgInForward 只在 body/状态都是本函数视角的这段内为 true；主循环在
 	// forwardOnce 返回后（多模型降级重试也可能退回 sub）再补记时不受影响。
@@ -1255,7 +1314,7 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 			upStatus = status // 透传的 4xx：上游就是这个码
 		}
 		h.recordDebugCandidate(r, dbg, up, upstreamModel, upStatus, finalSt,
-			err, dbgReq, dbg.RawClientBody)
+			debugVendorMeta(up), dbgStreamOut, err, dbgReq, dbg.RawClientBody)
 	}()
 	defer func() {
 		if h.recorder == nil || !handled {
@@ -1321,6 +1380,8 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 			ErrorDetail:           errorDetail,
 		})
 	}()
+	// 官方网关：跳过全部客户端语义适配类改写（见下方归一化链注释）。
+	officialGateway := up.IsOfficialGateway()
 	if upstreamModel == "" {
 		// 所有真实模型都在 fastfail 冷却期（selectCandidates 全被过滤时的 fallback 场景）。
 		// 退化为 MapModel 随机选一个真实模型名继续尝试：连接失败 → connIssues 清黑名单，
@@ -1336,7 +1397,23 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 	// ⚠ 部分官方网关（/v2/chat/completions）必须跳过下面这批
 	// 「为第三方宽松端点准备的」请求体改写。
 	//
-	// 依据：账号池型官方网关已移除，以下归一化对所有上游生效。
+	// 依据（app.asar cli/dist/codebuddy-lite-wb.mjs 的 prepareCompatibleModelRequest）：
+	//
+	//	if (isProductGatewayHost(host, [...])) return { body, skippedProductGateway: true, appliedRules: [] }
+	//
+	// 官方 CLI 请求自家网关时，models.json 里的 caps/compat 规则链一条都不跑，body
+	// 原样发出——因为网关自己按 body.model dispatch 到真实厂商并做方言转换。
+	// 网关再做一遍就是二次转换，会被判非法请求直接 400（且 400 不在
+	// IsRetryableStatus 白名单里，池内不换号、上层不换上游，表现为「稳定 400」）。
+	//
+	// 具体错配实证（以 cli/product.json 的 reasoning.supportedEfforts 为准）：
+	//   - glm-5.3-flash / glm-5.3：官方支持 low|high|max，网关的 glm-x profile 把
+	//     max 改成 xhigh → 上游枚举不含 xhigh，400。
+	//   - kimi-k2.6：官方发 reasoning_effort（默认 medium），网关的 kimi-k2 profile
+	//     走 applySwitchOnly，删 reasoning_effort 改发 thinking:{type} → 未知字段。
+	//   - deepseek-v4.1-flash：官方 high/max，网关把 xhigh/max 改成 xhigh / medium 改 high。
+	//   - CleanOrphanToolMessages 删掉 tool 消息却保留 assistant.tool_calls，
+	//     触发「tool_calls 必须紧跟 tool 消息」校验 400。
 	// tool_calls 函数名校验（**所有上游**，含官方网关）：
 	//
 	// 空 function.name 是请求本身非法，换账号/换上游都一样会失败（2026-10-29 实测：
@@ -1347,12 +1424,15 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 	//  3) 给客户端精确到 messages[i].tool_calls[j] 的自查线索
 	//     （官方网关会把根因吞掉，只回一句泛化的「参数被拒」）
 	//
+	// ⚠ 必须放在 !officialGateway 块**外**：workbuddy / codebuddy 对自家网关会跳过
+	// 全部「为第三方准备」的改写，但这条是校验而非改写，与客户端身份无关。
 	if msg := validateToolCallNames(reqBody); msg != "" {
 		h.log.Warn("reject malformed tool_calls (empty function.name)",
 			"upstream", up.Name, "model", model, "reason", msg)
 		writeError(w, http.StatusBadRequest, msg, "invalid_request_error", "tool_call_name_required")
 		return true, false, nil, 0, 0, 0, 0
 	}
+	if !officialGateway {
 		// 孤儿 tool 消息清理：移除 role=tool 但缺少/空 tool_call_id 的残留消息，
 		// 规避 agnes 等 sglang 托管上游对 tool 消息的严格 schema 校验 400
 		// （"missing field `tool_call_id`"）。在归一化链最前执行，仅清理不影响其余字段。
@@ -1396,6 +1476,7 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 				reqBody = nb
 			}
 		}
+	}
 
 	// prompt 缓存私有参数剥离（对所有上游无条件生效）：prompt_cache_key（DeepSeek 私有）与
 	// prompt_cache_retention（OpenAI 较新参数，聚合上游普遍不认），pi 等 agent 自动携带，
@@ -1442,6 +1523,42 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 		if nb, changed := applyOpencodeGate(reqBody, stream); changed {
 			reqBody = nb
 		}
+	}
+
+	// 厂商账号池上游（配了 vendor 的上游，如 codebuddy）：凭证不是单个 key
+	// 而是一批 OAuth 账号，必须走账号池选号 + 令牌刷新 + 换号重试，
+	// 因此完全接管本函数的转发流程。
+	// 注意：必须在通用鉴权路径之前返回，否则会用错误的 key 去打上游。
+	if up.UsesVendorPool() {
+		// streamOut 把账号池路径的流收尾状态（是否被打断 / TTFT / 读取错误）带回来，
+		// 交给下方统一 defer 按与通用路径一致的语义落库（499/502，而非一律 200）。
+		out := &streamOutcome{}
+		handled, retryable, err, promptTokens, completionTokens, promptCacheHitTokens, promptCacheMissTokens =
+			h.forwardViaVendorPool(w, r, reqBody, up, model, upstreamModel, stream, last, start, out, &thinkingTokens, &thinkingEmbedded)
+		streamInterrupted, streamErr, ttftMS = out.interrupted, out.readErr, out.ttftMS
+		// 调试日志：池层把上游真实状态码带回（成功/失败都带），
+		// 失败时它就是「上游说了什么」；连接失败/无账号时为 0。
+		dbgRawStatus = out.upstreamStatus
+		dbgStreamOut = out
+		// 账号池路径透传的 4xx/上游错误摘要：交给下方统一 defer 落进 error_detail
+		// （该 defer 只读本函数的 errorDetail 变量，账号池分支自身无法直接写）。
+		if errorDetail == "" {
+			errorDetail = out.errDetail
+		}
+		// 池内换号诊断（「429 冷却」「11128 被封」等）：与上游响应摘要合并，
+		// 两者都要——一个说上游说了什么，一个说池为什么换号。
+		if out.lastError != "" {
+			if errorDetail == "" {
+				errorDetail = out.lastError
+			} else {
+				errorDetail = out.lastError + "; " + errorDetail
+			}
+		}
+		// 归一化口径与通用路径一致：OpenAI 风格上游的 completion_tokens 含思考，
+		// 落了 thinking_tokens 后必须从 completion 里扣掉，否则日志「输出t + 思考t」
+		// 把思考重复计一次（total 会偏大），计费仍用 billingCompletion 保持原值。
+		normalizeThinking(&thinkingEmbedded, &thinkingTokens, &completionTokens, &billingCompletion)
+		return handled, retryable, err, promptTokens, completionTokens, promptCacheHitTokens, promptCacheMissTokens
 	}
 
 	target := strings.TrimRight(up.BaseURL, "/") + "/chat/completions"
@@ -1572,7 +1689,7 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 		// 429/5xx 等与参数无关的错误不学习。
 		// 官方网关的 400 不代表「该模型的 completion 上限」，learnTokenLimit 会在
 		// model_token_limits 里留下永久 clamp，越修越坏。仅对第三方端点学习。
-		if resp.StatusCode == http.StatusBadRequest {
+		if resp.StatusCode == http.StatusBadRequest && !officialGateway {
 			h.learnTokenLimit(up, upstreamModel, model, respBody)
 		}
 		// 记录具体错误摘要（error.message / type / code），供请求日志页排查；
@@ -1640,7 +1757,7 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 		// opencode 上游只接受流式（闸门条件①），客户端要非流式时已在上游请求里强制
 		// stream=true，此处把 SSE 流聚合回非流式 chat.completion 再交给下游。
 		if opencodeUp && !stream && bytes.Contains(respBody[:min(len(respBody), 64)], []byte("data:")) {
-			if agg := SSEAggregateToCompletion(respBody); len(agg) > 0 {
+			if agg, _ := vendor.AggregateSSEToCompletion(respBody); len(agg) > 0 {
 				respBody = agg
 			}
 		}
@@ -1812,7 +1929,7 @@ func trimVisionFallbackBody(body []byte) []byte {
 
 	// 工具调用配对保护：窗口内若有 role=tool 的消息，其配对的 assistant
 	// tool_calls 消息必须一并保留，否则上游报 400
-	// 「tool calls and tool results do not match」（部分上游如此）。
+	// 「tool calls and tool results do not match」（实测 codebuddy 如此）。
 	for i := start; i < len(msgs); i++ {
 		if msgs[i].Get("role").String() != "tool" {
 			continue

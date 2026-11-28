@@ -14,10 +14,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,6 +35,10 @@ import (
 	"github.com/icefairy/xuanji/internal/gemini"
 	"github.com/icefairy/xuanji/internal/health"
 	"github.com/icefairy/xuanji/internal/ollama"
+	"github.com/icefairy/xuanji/internal/provider/cline"
+	"github.com/icefairy/xuanji/internal/provider/codebuddy"
+	"github.com/icefairy/xuanji/internal/provider/qoder"
+	"github.com/icefairy/xuanji/internal/provider/vendor"
 	"github.com/icefairy/xuanji/internal/proxy"
 	"github.com/icefairy/xuanji/internal/quota"
 	"github.com/icefairy/xuanji/internal/router"
@@ -263,7 +269,14 @@ func main() {
 		go dailyStatsTicker(storeInst)
 	}
 
-
+	// 厂商账号（CodeBuddy）每日自动签到：纯代码定时任务，无需人工点按。
+	// 必须注册在 buildServeMux 之后——账号池在 buildServeMux 里由 registerVendorPools 建立。
+	//
+	// 时区：默认用 DefaultTimeZone（Asia/Shanghai），因为腾讯侧按国内自然日结算签到。
+	// 注意不要传本地时区：supervisor 环境下 Go 的 time.Local 可能是 UTC（实测本机 TZ 未设），
+	// 那样「05:00-09:00」会落到北京时间 13:00-17:00，与「像真人」的初衷相悖。
+	stopCheckin := StartAllVendorCheckinSchedulers(storeInst, codebuddy.DefaultTimeZone)
+	defer stopCheckin()
 
 	slog.Info("xuanji gateway listening",
 		"addr", addr,
@@ -872,6 +885,31 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 	// 对话调试：走完整网关路由链路（依赖 pxHandler，见上方 SetProxy 注入）
 	mux.HandleFunc("POST /admin/chat", adminAuth(admHandler.Chat))
 
+	// 厂商账号（CodeBuddy）：账号列表/导入、手动签到、积分刷新、OAuth 登录。
+	// 这些能力内建在网关进程内，不再需要单独跑一个代理服务。
+	admHandler.SetVendorPool(vendorPool)
+	mux.HandleFunc("GET /admin/vendor-accounts", adminAuth(admHandler.CodeBuddyAccounts))
+	mux.HandleFunc("POST /admin/vendor-accounts", adminAuth(admHandler.CodeBuddyAccounts))
+	mux.HandleFunc("POST /admin/vendor-accounts/{id}/{action}", adminAuth(admHandler.CodeBuddyAccountAction))
+	mux.HandleFunc("POST /admin/vendor-accounts/import-qoder", adminAuth(admHandler.QoderImportLocal))
+	mux.HandleFunc("POST /admin/vendor-oauth/qoder/start", adminAuth(admHandler.QoderOAuthStart))
+	mux.HandleFunc("GET /admin/vendor-oauth/qoder/poll", adminAuth(admHandler.QoderOAuthPoll))
+	mux.HandleFunc("POST /admin/vendor-oauth/start", adminAuth(admHandler.CodeBuddyOAuthStart))
+	mux.HandleFunc("GET /admin/vendor-oauth/poll", adminAuth(admHandler.CodeBuddyOAuthPoll))
+	mux.HandleFunc("POST /admin/vendor-oauth/cline/start", adminAuth(admHandler.ClineOAuthStart))
+	mux.HandleFunc("GET /admin/vendor-oauth/cline/poll", adminAuth(admHandler.ClineOAuthPoll))
+	// 同时开放到 /api/admin/*（免登录管理 key），便于 AI 助手与脚本管理账号
+	mux.HandleFunc("GET /api/admin/vendor-accounts", adminKeyAuth(admHandler.CodeBuddyAccounts))
+	mux.HandleFunc("POST /api/admin/vendor-accounts", adminKeyAuth(admHandler.CodeBuddyAccounts))
+	mux.HandleFunc("POST /api/admin/vendor-accounts/import-qoder", adminKeyAuth(admHandler.QoderImportLocal))
+	mux.HandleFunc("POST /api/admin/vendor-oauth/qoder/start", adminKeyAuth(admHandler.QoderOAuthStart))
+	mux.HandleFunc("GET /api/admin/vendor-oauth/qoder/poll", adminKeyAuth(admHandler.QoderOAuthPoll))
+	mux.HandleFunc("POST /api/admin/vendor-accounts/{id}/{action}", adminKeyAuth(admHandler.CodeBuddyAccountAction))
+	mux.HandleFunc("POST /api/admin/vendor-oauth/start", adminKeyAuth(admHandler.CodeBuddyOAuthStart))
+	mux.HandleFunc("GET /api/admin/vendor-oauth/poll", adminKeyAuth(admHandler.CodeBuddyOAuthPoll))
+	mux.HandleFunc("POST /api/admin/vendor-oauth/cline/start", adminKeyAuth(admHandler.ClineOAuthStart))
+	mux.HandleFunc("GET /api/admin/vendor-oauth/cline/poll", adminKeyAuth(admHandler.ClineOAuthPoll))
+
 	olHandler := ollama.New(rt, hc)
 	olHandler.SetTimeout(time.Duration(cfg.Retry.UpstreamTimeout) * time.Second)
 	pxHandler := proxy.New(cfg, rt, hc)
@@ -899,6 +937,10 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 	ff := proxy.NewFastFailCache(time.Duration(cfg.Retry.FastFailMinutes) * time.Minute)
 	pxHandler.SetFastFail(ff)
 	admHandler.SetFastFail(ff)
+	// 厂商账号池（codebuddy）：账号矩阵型上游的选号/刷新/换号重试。
+	// 按当前配置里出现过的 vendor 建池，逐个注入 proxy Handler。
+	// 注意：账号池建一次就复用（不随 reload 重建），登录态/积分缓存是运行期状态。
+	registerVendorPools(cfg, storeInst, pxHandler)
 	// 异常请求完整诊断日志（默认关闭）：writer 跨热重载复用，关闭时立即 flush+close。
 	pxHandler.SetDebugLog(debugLogWriterFor(cfg, storeInst))
 	// 对话调试（/admin/chat）注入完整转发链路与路由探测器：走完整网关路由链路
@@ -1191,3 +1233,270 @@ func ensureAdminAPIKey(s *store.Store) error {
 	return nil
 }
 
+// registerVendorPools 为配置里出现的每个厂商账号池上游建立账号池并注入转发 Handler。
+//
+// 目前只有 codebuddy 一种（OAuth 登录态 + 每日签到 + 积分感知选号）。
+// 池按厂商标识建一次即复用：登录态、积分缓存、429 冷却都是运行期状态，
+// 不应随配置热重载而重建（否则冷却记录与轮询游标会丢失）。
+func registerVendorPools(cfg *config.Config, st *store.Store, px *proxy.Handler) {
+	if cfg == nil || st == nil || px == nil {
+		return
+	}
+	// 收集配置里用到的 (vendor, endpoint) 组合；同一 vendor 共用一套账号池。
+	endpoints := map[string]string{}
+	for i := range cfg.Upstreams {
+		up := &cfg.Upstreams[i]
+		if !up.UsesVendorPool() {
+			continue
+		}
+		v := canonicalVendor(up)
+		if v == "" && up.IsQoder() {
+			v = "qoder"
+		}
+		if v == "" {
+			slog.Error("账号池上游缺少 vendor 配置，该上游不可用",
+				"upstream", up.Name, "hint", "config 表键 upstream."+up.Name+".vendor")
+			continue
+		}
+		if _, ok := endpoints[v]; !ok {
+			endpoints[v] = up.VendorEndpoint
+		}
+		// 健康检查会打 up.BaseURL（internal/health 的 chatProbe 不感知 vendor），
+		// 而转发走 vendor_endpoint。两者指向不同主机时必须提醒：
+		// 典型错误是转发已切到官方端点，BaseURL 还指向本地旧代理——
+		// 旧代理一停，健康检查就把整条上游判 dead，而转发实际上是好的。
+		if ep := up.VendorEndpoint; ep != "" && !sameHost(up.BaseURL, ep) {
+			slog.Warn("厂商上游 BaseURL 与 vendor_endpoint 主机不一致：健康检查会探 BaseURL",
+				"upstream", up.Name, "base_url", up.BaseURL, "vendor_endpoint", ep,
+				"hint", "退役本地代理后请把 base_url 改成 "+ep)
+		}
+	}
+	for vendorName, endpoint := range endpoints {
+		cooldown := cooldown429For(st, vendorName)
+		p := vendorPool(vendorName)
+		if p != nil {
+			// 已有池：仅在 endpoint 显式配置过时更新客户端地址。
+			// 空 endpoint 表示「按账号 domain 自动选平台」，不能拿空值覆盖掉。
+			if strings.TrimSpace(endpoint) != "" {
+				setEndpoint(p, endpoint)
+			}
+			setCooldown429(p, cooldown)
+		} else {
+			var err error
+			p, err = newVendorPool(vendorName, st, endpoint, cfg)
+			if err != nil {
+				slog.Error("厂商账号池建立失败，该厂商上游不可用", "vendor", vendorName, "error", err)
+				continue
+			}
+			setCooldown429(p, cooldown)
+			setVendorPool(vendorName, p)
+		}
+		// 同一套池按「历史别名」也登记一份：库里可能还有 vendor=workbuddy 的上游，
+		// 转发层按 up.Vendor 取池，不登记就会拿不到。
+		px.SetVendorPool(vendorName, p)
+		for _, alias := range vendorAliases(vendorName) {
+			setVendorPool(alias, p)
+			px.SetVendorPool(alias, p)
+		}
+		slog.Info("vendor account pool registered", "vendor", vendorName,
+			"endpoint", endpointOf(p), "cooldown_429", cooldown.String())
+	}
+}
+
+// canonicalVendor 返回上游对应的**规范厂商标识**（台账与账号池的唯一 key）。
+//
+// 2026-11-09 合并：国内版 WorkBuddy 与国内版 CodeBuddy 是同一套账户/积分体系，
+// 国际版亦然，上游后端同源（官方 CLI 指纹对 www.codebuddy.ai 与
+// www.workbuddy.ai 都通）。因此 workbuddy 不再是独立厂商，统一归到 codebuddy，
+// 平台（国内/国际）由**账号的 domain** 决定，端点写死在
+// internal/provider/codebuddy 的 PlatformEndpoints 里，不需要任何配置项。
+func canonicalVendor(up *config.Upstream) string {
+	if up == nil {
+		return ""
+	}
+	v := strings.ToLower(strings.TrimSpace(up.Vendor))
+	switch v {
+	case "workbuddy":
+		return "codebuddy"
+	case "":
+		if up.IsCodeBuddy() || up.IsWorkbuddy() {
+			return "codebuddy"
+		}
+	}
+	return v
+}
+
+// vendorAliases 返回某个规范厂商的历史别名（账号池需要按别名同样登记）。
+func vendorAliases(vendorName string) []string {
+	if vendorName == "codebuddy" {
+		return []string{"workbuddy"}
+	}
+	return nil
+}
+
+// cooldown429For 读取厂商的 429 冷却时长（config 键 upstream.<vendor>.cooldown_429，单位秒）。
+//
+// 未配置或值非法时返回 0，由各池用内置默认值（1 分钟）。
+func cooldown429For(st *store.Store, vendorName string) time.Duration {
+	if st == nil || vendorName == "" {
+		return 0
+	}
+	raw, err := st.GetConfig("upstream." + vendorName + ".cooldown_429")
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return 0
+	}
+	secs, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || secs <= 0 {
+		slog.Warn("429 冷却配置非法，用默认值", "vendor", vendorName, "value", raw)
+		return 0
+	}
+	return time.Duration(secs) * time.Second
+}
+
+// setCooldown429 把配置的冷却时长下发给池（0 表示不覆盖，用池内置默认值）。
+func setCooldown429(p vendor.Pool, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	switch v := p.(type) {
+	case *codebuddy.Pool:
+		v.SetCooldown429(d)
+	}
+}
+
+// newVendorPool 按厂商标识建立对应的账号池实现。
+//
+// 各厂商的登录态形态与业务概念差异很大（CodeBuddy 是 OAuth + 每日签到 + 积分，
+// Cline 是 WorkOS refresh token + 429 恢复时长），因此这里显式分派，
+// 而不是用「一个泛型池 + 插件式凭证刷新」去套——后者会把简单问题复杂化。
+func newVendorPool(vendorName string, st *store.Store, endpoint string, cfg *config.Config) (vendor.Pool, error) {
+	timeout := time.Duration(cfg.Retry.UpstreamTimeout) * time.Second
+	switch vendorName {
+	case "codebuddy", "workbuddy":
+		// workbuddy 是历史厂商标识（2026-11-09 前独立成池）。国内版 WorkBuddy 与
+		// 国内版 CodeBuddy 是同一套账户/积分体系，国际版亦同（国际版上游同源），
+		// 因此统一由 codebuddy 池承接：端点与指纹都按账号 domain 自动选择，
+		// 不再需要用户配置 vendor_endpoint，也不需要单独的 workbuddy 池。
+		//
+		// 保留 "workbuddy" 分支只为兼容库里旧数据（upstream.<name>.vendor=workbuddy
+		// 与 vendor_accounts.vendor='workbuddy'），它们会被自然并入 codebuddy 池。
+		client := codebuddy.NewClient(endpoint, timeout)
+		p := codebuddy.NewPool(st, client, "codebuddy", slog.Default())
+		return p, nil
+	case "cline":
+		client := cline.NewClient(endpoint, timeout)
+		return cline.NewPool(st, client, vendorName, slog.Default()), nil
+	case "qoder":
+		// Qoder 账号由璇玑自己管理（设备码登录添加），不读本机 qodercli 凭据；
+		// 签名字段自产，见 provider/qoder/runtime.go。
+		client := qoder.NewClient(endpoint, timeout)
+		return qoder.NewPool(st, client, vendorName, slog.Default()), nil
+	default:
+		return nil, fmt.Errorf("未知的账号池厂商 %q（目前支持 codebuddy、cline、qoder）", vendorName)
+	}
+}
+
+// setEndpoint 更新账号池的上游地址（配置热重载时用）。
+//
+// 四类账号池都实现了 SetEndpoint：新增实现时必须同步登记，否则
+// vendor_endpoint 改了以后该厂商仍走旧地址（客户端要等重启才生效）。
+func setEndpoint(p vendor.Pool, endpoint string) {
+	switch v := p.(type) {
+	case *codebuddy.Pool:
+		v.SetEndpoint(endpoint)
+	case *cline.Pool:
+		v.SetEndpoint(endpoint)
+	case *qoder.Pool:
+		v.SetEndpoint(endpoint)
+	}
+}
+
+// endpointOf 返回账号池当前的上游地址（仅用于日志）。
+func endpointOf(p vendor.Pool) string {
+	switch v := p.(type) {
+	case *codebuddy.Pool:
+		return v.Client().Endpoint
+	case *cline.Pool:
+		return v.Client().Endpoint
+	case *qoder.Pool:
+		return v.Client().Endpoint
+	}
+	return ""
+}
+
+// sameHost 比较两个 URL 的主机（host:port）是否相同。
+// 解析失败时返回 false（宁可多提醒一次，不要漏报配置不一致）。
+func sameHost(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ua, err1 := url.Parse(a)
+	ub, err2 := url.Parse(b)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return strings.EqualFold(ua.Host, ub.Host)
+}
+
+// 账号池全局注册表：登录态与冷却为运行期状态，进程内单例。
+// 值为 vendor.Pool 接口，同一进程可同时承载 codebuddy / cline 等多个厂商。
+var (
+	vendorPoolsMu sync.Mutex
+	vendorPools   = map[string]vendor.Pool{}
+)
+
+func vendorPool(vendorName string) vendor.Pool {
+	vendorPoolsMu.Lock()
+	defer vendorPoolsMu.Unlock()
+	return vendorPools[vendorName]
+}
+
+func setVendorPool(vendorName string, p vendor.Pool) {
+	vendorPoolsMu.Lock()
+	defer vendorPoolsMu.Unlock()
+	vendorPools[vendorName] = p
+}
+
+// StartAllVendorCheckinSchedulers 启动所有厂商账号池的每日自动签到调度。
+// 签到是纯代码定时任务（无需任何界面点击）：按签到时区自然日，在 05:00-09:00
+// 之间随机取整分钟 + 秒级抖动执行，错过窗口立即补签，失败 5 分钟后重试。
+// 返回停止函数（进程退出时调用）。
+func StartAllVendorCheckinSchedulers(st *store.Store, tz string) func() {
+	vendorPoolsMu.Lock()
+	pools := make(map[string]vendor.Pool, len(vendorPools))
+	for k, v := range vendorPools {
+		pools[k] = v
+	}
+	vendorPoolsMu.Unlock()
+
+	var scheds []*codebuddy.Scheduler
+	// 同一个池可能按历史别名（workbuddy）登记了多份，签到调度只能建一次，
+	// 否则同一批账号会被两个 scheduler 各跑一遍（白打上游接口、重复签到）。
+	seen := map[vendor.Pool]bool{}
+	for vendorName, p := range pools {
+		if p == nil || seen[p] {
+			continue
+		}
+		seen[p] = true
+		// 签到是账号池厂商专属能力（每日签到领积分）。Cline 等厂商没有这个概念，
+		// 用类型断言筛选，而不是往通用接口里塞空的 DailyCheckin 实现。
+		if cb, ok := p.(*codebuddy.Pool); ok {
+			s := codebuddy.NewScheduler(cb.Client(), st, vendorName, tz, slog.Default(), cb)
+			// 国际版 Daily Active 奖励的只读观测（每天 10 点拉一次资源包快照，
+			// 看是否新增 Bonus Pack）。国内版靠签到，不走这条。
+			loc, lerr := time.LoadLocation(tz)
+			if lerr != nil || loc == nil {
+				loc = time.FixedZone("CST", 8*3600)
+			}
+			s.SetDailyActiveObserver(codebuddy.NewDailyActiveObserver(cb.Client(), st, loc, slog.Default()))
+			s.Start(context.Background())
+			scheds = append(scheds, s)
+			continue
+		}
+	}
+	return func() {
+		for _, s := range scheds {
+			s.Stop()
+		}
+	}
+}

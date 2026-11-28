@@ -22,6 +22,7 @@ import (
 	"github.com/icefairy/xuanji/internal/auth"
 	"github.com/icefairy/xuanji/internal/config"
 	"github.com/icefairy/xuanji/internal/health"
+	"github.com/icefairy/xuanji/internal/provider/vendor"
 	"github.com/icefairy/xuanji/internal/proxy"
 	"github.com/icefairy/xuanji/internal/router"
 	"github.com/icefairy/xuanji/internal/store"
@@ -41,6 +42,10 @@ type Handler struct {
 
 	quotaReload func() // 配额策略刷新回调（管理端改动组/分组后调用）；nil 时不刷新
 
+	// vendorPool 按厂商标识返回账号池（CodeBuddy/Cline 等账号矩阵型上游的管理接口用）。
+	// 由 main 注入；nil 时相关接口返回 503。
+	vendorPool func(vendor string) vendor.Pool
+
 	metricsCache    map[string]cacheEntry // 统计接口结果缓存（key=path?query）
 	metricsCacheMu  sync.RWMutex
 	metricsCacheTTL time.Duration
@@ -48,6 +53,9 @@ type Handler struct {
 
 // SetAuth 注入下游 key 鉴权器（api_tokens CRUD 后刷新内存缓存）。
 func (h *Handler) SetAuth(a *auth.APIKeys) { h.auth = a }
+
+// SetVendorPool 注入厂商账号池解析器（账号池类上游的管理接口用）；nil 安全。
+func (h *Handler) SetVendorPool(fn func(vendor string) vendor.Pool) { h.vendorPool = fn }
 
 // refreshAuth 在 api_tokens 增删/启停后刷新鉴权缓存，避免新 key 立即 401 / 禁用 key 仍放行。
 func (h *Handler) refreshAuth() {
@@ -169,6 +177,10 @@ type upstreamResponse struct {
 	BillingExempt   bool     `json:"billing_exempt"`    // true=不参与计费（统计费用记 0，路由不受影响）
 	Arrears         bool     `json:"arrears"`           // true=欠费标记中（停路由停健康检查，测试通过后自动清除）
 	PerModelBilling bool     `json:"per_model_billing"` // true=模型独立计费（欠费按(上游,模型)粒度标记，仅跳该模型）
+	// Vendor 厂商账号池标识（codebuddy/cline/qoder），VendorEndpoint 厂商后端地址。
+	// 存 config 表键 upstream.<name>.vendor[_endpoint]（upstreams 表无此列）。
+	Vendor         string `json:"vendor"`
+	VendorEndpoint string `json:"vendor_endpoint"`
 	FastFail        bool     `json:"fast_fail"`         // 快速失败黑名单中（后台探测可自动恢复）
 	State           string   `json:"state"`
 	LatencyMS       int64    `json:"latency_ms"`
@@ -516,6 +528,11 @@ func (h *Handler) upstreamByName(name string) *config.Upstream {
 						Timeout:         u.Timeout,
 						Arrears:         u.Arrears == 1,
 						PerModelBilling: h.configBool("upstream." + u.Name + ".per_model_billing"),
+						// Vendor 与 per_model_billing 一样存在 config 表而非 upstreams 表；
+						// 不回填会让 UsesVendorPool() 恒为 false，导致账号池上游被当成普通上游
+						// 走 APIKey 直连（2026-09-17：测试上游恒 401 的根因）。
+						Vendor:         h.configString("upstream." + u.Name + ".vendor"),
+						VendorEndpoint: h.configString("upstream." + u.Name + ".vendor_endpoint"),
 					}
 				}
 			}

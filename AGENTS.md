@@ -44,6 +44,7 @@ internal/auth/             API Key（Bearer / x-api-key 双风格）+ JWT 签发
 internal/router/           模型 → 上游组路由
 internal/health/           每上游独立健康探测 + 三态（healthy/degraded/dead）
 internal/quota/            配额策略服务（组×模型 白名单 + 模型级配额，key 可覆盖）
+internal/provider/          厂商账号池（codebuddy/cline/qoder，见下节）
 internal/anthropic/        对外 Anthropic 协议（/v1/messages）转换
 internal/gemini/           Gemini 上游协议转换
 internal/ollama/           OLLAMA 上游协议转换
@@ -56,6 +57,103 @@ docs/                      使用说明.md(小白图文)、CHANGELOG、screensho
 dist/                      三平台发布二进制（gzip）
 config.example.yaml        YAML 样例（演示 ${ENV} 占位符）
 ```
+
+## 厂商账号池（internal/provider/）
+
+多个上游不是「一个 base_url + 一个 api_key」，而是一批 OAuth 账号（各自 accessToken /
+refreshToken / 有效期 / 额度），需要选号、令牌保鲜、换号重试。这些能力按厂商各自实现，
+**共同契约在 `internal/provider/vendor`**，网关只认 `vendor.Pool` 接口。
+
+| 厂商标识 (`upstream.<name>.vendor`) | 包 | 端点 | 说明 |
+| --- | --- | --- | --- |
+| `codebuddy` | provider/codebuddy | **按账号 domain 自动选**（见下） | 国内版 + 国际版统一池，有签到/积分/OAuth 网页登录 |
+| `cline` | provider/cline | — | refresh token 导入（免费额度已耗尽，前端隐藏） |
+| `qoder` | provider/qoder | — | 账号由本机设备码登录自产，COSY 签名字段存 credential_json |
+| ~~`workbuddy`~~ | ~~provider/workbuddy~~ | — | **2026-11-09 已删除并合并进 codebuddy**（历史标识仍兼容） |
+
+### CodeBuddy 双平台（国内版 / 国际版）—— 2026-11-09 合并后的口径
+
+**为什么合并**：国内版 WorkBuddy 与国内版 CodeBuddy 是同一套账户/积分体系；国际版
+WorkBuddy 与国际版 CodeBuddy 也是同一套。上游对话后端同源，官方 CLI 指纹对
+`www.codebuddy.ai` 与 `www.workbuddy.ai` 都通（实测均 200）。因此只保留一个厂商池
+`codebuddy`，平台差异完全由**账号的 `domain`** 决定。
+
+**平台端点写死在代码里**（`internal/provider/codebuddy/client.go`）：
+
+| 平台 | 端点 | 归属 domain |
+| --- | --- | --- |
+| `PlatformChina` | `https://copilot.tencent.com` | `*.codebuddy.cn` / `*.tencent.com` / `*.copilot.qq.com` |
+| `PlatformInternational` | `https://www.codebuddy.ai` | `*.codebuddy.ai` / `*.workbuddy.ai` |
+
+- **token 是平台绑定的**（2026-11-09 实测）：国际版 token 打 `copilot.tencent.com` 直接
+  401，国内版 token 打 `www.codebuddy.ai` 同样 401；refresh_token 更是只在自己平台的
+  端点上能换（跨平台回 `12153 invalid_grant`）。
+- 因此所有账号相关的出站请求（刷新令牌 / 拉账号信息 / 签到 / 积分 / 转发）都必须走
+  `Client.endpointFor(domain)`，**不要**直接用 `c.endpoint()`。
+  例外：`Client.Endpoint` 指向非官方地址（本地 mock / 自建反代 / 单测 httptest）时以它为
+  准——调用方明确指定了「都去这里」，按 domain 改写会绕过它（`usesOfficialEndpoint`）。
+- **用户不需要填任何地址**：`vendor_endpoint` 输入框已从管理页移除；手工导入只要粘贴
+  `refresh_token`，平台由 JWT 的 `iss` 自动识别（`DomainFromJWT`），识别不出就依次试
+  两个端点（`refreshOnAnyPlatform`）。OAuth 登录一次给出国内/国际两条授权链接。
+- **CLI 指纹通吃**：转发统一用 CLI 指纹（`User-Agent: CLI/<v> CodeBuddy/<v>`），国内与
+  国际端点都接受。原先 WorkBuddy 的 `User-Agent: WorkBuddy/<v>` + `X-IDE-Type: WorkBuddy`
+  指纹在 `www.codebuddy.ai` 会被判 11128，已不再用于转发。
+  但**签到/积分接口**仍用 WorkBuddy 桌面端身份头（`workBuddyHeaders`，`X-IDE-Version:
+  5.3.14`）——两个平台实测都 200。
+- **签到与积分保留**：`/v2/billing/meter/*`（checkin-activity-status / daily-checkin /
+  get-user-resource）在两个平台都可用，积分查询是真的能拿到数据，
+  「国内版签到赚积分」这条能力完整保留（`scheduler.go` 按账号 domain 各打各的端点）。
+- **免费模型**：国际版 `deepseek-v4.1-flash`、`hy3`、`hy4free` 标价 x0.00。
+  但 x0.00 ≠ 不受额度限制：账户周期额度耗尽时 `deepseek-v4.1-flash` 仍回
+  429 `code 14018 Credits exhausted`，而 `hy3` / `hy4free` 不校验额度照常 200。
+- **合并进来的能力**（原 workbuddy 包，现有测试覆盖）：
+  会话 id 派生（`SessionIDFromHeader` / `SessionIDFromMessages` /
+  `ConversationIDForRequest`）、模型目录（`catalog.go`）、`ProbeAccount` 真实对话探测
+  （用免费 `hy3`）、400「原始 body」自愈（`looksLikeParamRejection`）。
+
+### CodeBuddy 指纹版本（升级 CLI 后必看）
+
+网关转发时把请求头伪装成官方 CLI，**版本号必须与官方客户端大体同步**，明显落后容易被风控
+认出。当前对齐基准：**codebuddy 2.178.1（2026-10-29）**。
+
+| 字段 | 值 | 说明 |
+| --- | --- | --- |
+| `User-Agent` | `CLI/<v> CodeBuddy/<v>` | 形态自 2.158.0 起未变（老版本是 `CodeBuddy/1.0`） |
+| `X-IDE-Version` / `X-Product-Version` | `<v>` | 二者同值，等于 CLI 版本 |
+| `X-Stainless-Package-Version` | `7.39.0` | 2.158.0 及以前是 `6.25.0`，2.17x 起升到 7.39.0 |
+| `X-Stainless-Runtime-Version` | `v26.3.0` | 2.151.0 → 2.178.1 一直没变 |
+
+- 常量在 `client.go`：`DefaultCLIVersion` / `DefaultSDKVersion` / `DefaultRuntimeVersion`。
+- **版本号自动跟随**：`main.go` 的 `newVendorPool` 用 `codebuddy.DetectCLIVersion()` 覆盖
+  `Client.CLIVersion`，读 `~/.local/share/codebuddy/versions/x.y.z` 目录取最大值（且不低于
+  `DefaultCLIVersion`）——本机升级 CLI 后网关自动同步，无需改代码。
+- 升级跨度大时要重新核对的三处：① 上表四个头 ② `x-codebuddy-request: 1` 这类内部头是否仍在
+  ③ 认证/签到/积分路径（`/v2/plugin/auth/*`、`/v2/billing/meter/*`）是否变化。
+  核对方法：`grep -aoE "X-[A-Za-z0-9-]{3,40}" ~/.local/share/codebuddy/versions/<v>/codebuddy | sort -u`
+  对比新旧版本的头集合；`X-Agent-Runtime`（2.166 起）、`X-Agent-Purpose`、`X-Agent-Type` 等
+  都是近年新增，转发属「其他形态」故取 `other` / `conversation` / `main`。
+- 管理页 `admin_vue.html` 里 `CODEBUDDY_UA` 预设与提示文案要同步改（纯展示用）。
+- 回归测试：`internal/provider/codebuddy/fingerprint_version_test.go` 锁定了上表的值。
+
+### CodeBuddy 接口要点（两个平台通用）
+
+- **认证路径**：token 刷新 `POST /v2/plugin/auth/token/refresh`（带 `X-Refresh-Token` /
+  `X-Auth-Refresh-Source: plugin` / `X-Domain`）；账号信息 `GET /v2/plugin/login/account`
+  （拿 uid，即转发的 X-User-Id）；OAuth state `POST /v2/plugin/auth/state?platform=VSCode`
+  + 轮询 `GET /v2/plugin/auth/token?state=...`（state 与端点必须同平台）。
+- **对话**：`POST /v2/chat/completions`（**不套 /v1**）。
+- **上游只支持流式**：非流式请求必须先把 body 里 `stream` 改成 true 再发，本地聚合
+  SSE → chat.completion（`vendor.AggregateSSEToCompletion`），否则上游返回 11101。
+- **首条消息必须是 system**：否则回 `11128`（`ensureSystemFirst` 补空 system）。
+- **X-Conversation-ID 必须是 UUIDv7 形态**：缺头/空值/格式不符一律 11128。
+- **接入 checklist（新增/改厂商池时照这个过一遍）**：
+  1. `newVendorPool` 加分派 case + `canonicalVendor`/`vendorAliases`（main.go）
+  2. `setEndpoint` type switch 登记（否则 `vendor_endpoint` 热更新对该厂商不生效）
+  3. `importVendorAccount` 分派（管理页「+ 手工导入」）
+  4. 管理页 `admin_vue.html`：`vendorList` / `vendorNames` / `vendorProfiles` / `vendorCanManualImport` / `vendorCanOAuth`（**不要**再提供 `vendor_endpoint` 输入框：端点应写死在 provider 包里）
+  5. 测试：`internal/provider/<vendor>/` 下补 `*_test.go`（身份头、刷新解析、非流式聚合、换号重试）
+
+---
 
 ## 核心行为（必须理解再做改动）
 

@@ -752,15 +752,3 @@ func TestOrphanUpstreamConfigKeys(t *testing.T) {
 		t.Error("存活上游的键不应被列为孤儿")
 	}
 }
-
-// newTestStore 建立临时库并返回 Store（测试结束自动清理）。
-// 原在 vendor_accounts_test.go（已随厂商账号池体系删除）。
-func newTestStore(t *testing.T) *Store {
-	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatalf("open store: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}

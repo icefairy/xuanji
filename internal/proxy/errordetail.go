@@ -131,7 +131,7 @@ func summarizeContent(c gjson.Result) any {
 }
 
 // summarizeUpstreamError 提取上游错误摘要：优先 error.message（带 type/code），
-// 其次部分上游自定义错误体的 extError（带 requestId 便于追查），
+// 其次 workbuddy 系官方网关的 extError（带 requestId 便于追上游工单），
 // 最后回退原文截断。
 func summarizeUpstreamError(body []byte) string {
 	if gjson.ValidBytes(body) {
@@ -161,10 +161,20 @@ func summarizeUpstreamError(body []byte) string {
 	return truncateLogLine(string(body), detailMaxFallbackRaw)
 }
 
-// summarizeExtError 提取部分上游「非 OpenAI 标准」错误体（msg + extError 结构）的可判读部分。
+// summarizeExtError 提取 workbuddy / codebuddy 系「非 OpenAI 标准」错误体的可判读部分。
 //
-// 外层 msg 是泛化描述（定性质），真正的根因线索在 extError.message / extError.param。
-// 保留外层 msg（说明错误大类），补上 extError 的 message/param/type/code，再带 requestId。
+// 背景（2026-10-29 实测）：workbuddy 对 deepseek-v4-flash 回 400
+//
+//	{"code":11133,"msg":"the request parameters were rejected by the model provider",
+//	 "requestId":"01a18769...",
+//	 "extError":{"code":"invalid_request_error","message":"...","param":"","type":"invalid_request_error"}}
+//
+// 外层 msg 是泛化描述（定性质），真正的根因线索在 extError.message / extError.param，
+// 而旧实现只认 error.message / message / msg / detail，导致 request_log.error_detail 与
+// stderr 都只剩那句泛化文字，无论复现多少次都看不出模型到底拒了什么。
+//
+// 保留外层 msg（不可丢：它说明错误大类），补上 extError 的 message/param/type/code，
+// 再带上 requestId（workbuddy 排障/报工单的唯一凭据）。
 // 与 upstreamErrorText 同口径：param 是同一错误对象内的具体原因，必须拼上。
 func summarizeExtError(body []byte) string {
 	msg := gjson.GetBytes(body, "msg").String()

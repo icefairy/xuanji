@@ -57,9 +57,10 @@ var opencodeSessionHeaders = []string{
 	"session_id",
 }
 
-// isOpencodeUpstream 判断是否走 opencode 渠道（type=opencode）。
+// isOpencodeUpstream 判断是否走 opencode 渠道（含 type 与 vendor 两种写法，
+// 与其它渠道一致：用户按「类型」选择即可，无需额外配置 vendor 键）。
 func isOpencodeUpstream(up *config.Upstream) bool {
-	return up != nil && up.IsOpencode()
+	return up != nil && (up.IsOpencode() || strings.EqualFold(up.Vendor, "opencode"))
 }
 
 // 以下 IsOpencode / ApplyOpencodeGate / SetOpencodeHeaders / SetOpencodeAuth /

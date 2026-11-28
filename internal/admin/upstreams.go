@@ -2,6 +2,7 @@ package admin
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,9 @@ import (
 	"time"
 
 	"github.com/icefairy/xuanji/internal/config"
+	"github.com/icefairy/xuanji/internal/provider/codebuddy"
+	"github.com/icefairy/xuanji/internal/provider/qoder"
+	"github.com/icefairy/xuanji/internal/provider/vendor"
 	"github.com/icefairy/xuanji/internal/proxy"
 	"github.com/icefairy/xuanji/internal/store"
 )
@@ -36,6 +40,8 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 					BillingExempt:   u.BillingExempt == 1,
 					Arrears:         u.Arrears == 1,
 					PerModelBilling: h.configBool("upstream." + u.Name + ".per_model_billing"),
+					Vendor:          h.configString("upstream." + u.Name + ".vendor"),
+					VendorEndpoint:  h.configString("upstream." + u.Name + ".vendor_endpoint"),
 					FastFail:        h.fastFailState(u.Name),
 					State:           string(h.hc.Status(u.Name)),
 					LatencyMS:       h.hc.Latency(u.Name).Milliseconds(),
@@ -67,6 +73,8 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 			BillingExempt:   false,
 			Arrears:         false,
 			PerModelBilling: up.PerModelBilling,
+			Vendor:          up.Vendor,
+			VendorEndpoint:  up.VendorEndpoint,
 			FastFail:        h.fastFailState(up.Name),
 			State:           string(h.hc.Status(up.Name)),
 			LatencyMS:       h.hc.Latency(up.Name).Milliseconds(),
@@ -178,8 +186,15 @@ func (h *Handler) CreateUpstream(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
-	// 否则新建账号池型上游时无从配置厂商标识。
+	// vendor / vendor_endpoint（config 表键，upstreams 表无此列）：新增时一并落库，
+	// 否则新建账号池型上游（codebuddy/cline/qoder）时无从配置厂商标识。
 	if h.store != nil {
+		if s := strings.TrimSpace(req.Vendor); s != "" {
+			_ = h.store.SetConfig("upstream."+req.Name+".vendor", s)
+		}
+		if s := strings.TrimSpace(req.VendorEndpoint); s != "" {
+			_ = h.store.SetConfig("upstream."+req.Name+".vendor_endpoint", s)
+		}
 	}
 	if h.reload != nil {
 		h.reload()
@@ -306,7 +321,31 @@ func (h *Handler) UpdateUpstream(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-
+		// vendor / vendor_endpoint 厂商账号池标识与后端地址（upstreams 表无此列，
+		// 存 config 表键 upstream.<name>.vendor[_endpoint]）。
+		// 与 per_model_billing 同模式：显式传入才改，未传保持原值（空串表示清空该键）。
+		if h.store != nil {
+			if v, ok := raw["vendor"]; ok {
+				var s string
+				_ = json.Unmarshal(v, &s)
+				s = strings.TrimSpace(s)
+				if s == "" {
+					_ = h.store.DeleteConfig("upstream." + name + ".vendor")
+				} else {
+					_ = h.store.SetConfig("upstream."+name+".vendor", s)
+				}
+			}
+			if v, ok := raw["vendor_endpoint"]; ok {
+				var s string
+				_ = json.Unmarshal(v, &s)
+				s = strings.TrimSpace(s)
+				if s == "" {
+					_ = h.store.DeleteConfig("upstream." + name + ".vendor_endpoint")
+				} else {
+					_ = h.store.SetConfig("upstream."+name+".vendor_endpoint", s)
+				}
+			}
+		}
 		// per_model_billing 模型独立计费开关：存 config 表键 upstream.<name>.per_model_billing
 		// （upstreams 表无此列）。显式传入才改；兼容 bool 与 0/1 数字（Vue 表单传 1/0）；
 		// 未传保持原值。
@@ -518,11 +557,25 @@ func (h *Handler) CloneUpstream(w http.ResponseWriter, r *http.Request) {
 // UpstreamModels 从上游拉取全部模型（GET /admin/upstreams/{name}/models）。
 // 用该上游自己的 api_key 调用 {base_url}/models，返回原始模型名列表。
 //
+// 例外：Qoder 类账号池上游没有 /models 端点（实测 404），模型清单只存在于
+// 客户端本地目录，因此走专门的目录路径（见 qoderUpstreamModels）。
 func (h *Handler) UpstreamModels(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	up := h.upstreamByName(name)
 	if up == nil {
 		writeJSON(w, map[string]string{"error": "upstream not found"})
+		return
+	}
+
+	// Qoder 没有标准 /models 端点，用官方目录（或内置兑底清单）。
+	if up.IsQoder() {
+		h.qoderUpstreamModels(w, up)
+		return
+	}
+	// CodeBuddy 系（含国内版/国际版、历史 workbuddy 标识）也没有 /models 端点
+	// （实测 404），模型清单只存在于官方客户端内置产品配置，用内置兜底清单。
+	if up.IsWorkbuddy() || up.IsCodeBuddy() {
+		h.codebuddyUpstreamModels(w, up)
 		return
 	}
 
@@ -592,9 +645,96 @@ func (h *Handler) UpstreamModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"status": "ok", "models": models, "count": len(models)})
 }
 
+// qoderUpstreamModels 处理 Qoder 上游的「获取模型列表」。
+//
+// 为什么要单独一条路径：Qoder 没有 OpenAI 风格的 GET /models（api2/api3/openapi
+// 实测全部 404），模型清单只存在于客户端本地目录：qodercli 把服务端下发的目录缓存在
+// ~/.qoder/.models/{uid}/catalog-v6（QMC v1 加密）。因此分两级：
+//  1. 能读到并解密目录 → 返回官方真实清单（最准，含显示名与是否免费）
+//  2. 读不到（如机器上没装 qodercli）→ 返回内置兑底清单（key 稳定，够配路由）
+//
+// 注意：本接口供管理界面选模型用，**不是转发路径**；账号池里有账号不代表本机装了
+// qodercli，所以第 2 级兑底是必需而不是可选项。
+func (h *Handler) qoderUpstreamModels(w http.ResponseWriter, up *config.Upstream) {
+	pool, _ := h.vendorPoolFor(up.Vendor).(*qoder.Pool)
+	if pool != nil {
+		// 本机已登录时，用目录里的 uid 解密（目录按 uid 隔离）。
+		if cred, _, err := pool.Client().LoadCredential(""); err == nil && cred.UID != "" {
+			if catalog, cerr := pool.Client().LoadCatalog(cred.UID, ""); cerr == nil {
+				writeJSONStatus(w, http.StatusOK, qoderModelsPayload(catalog, "catalog",
+					"来自本机 qodercli 的官方模型目录"))
+				return
+			}
+		}
+	}
+
+	catalog := qoder.BuiltinCatalog()
+	writeJSONStatus(w, http.StatusOK, qoderModelsPayload(catalog, "builtin",
+		"Qoder 无 /models 端点，本机读不到官方目录，已回退内置清单"))
+}
+
+// qoderModelsPayload 组装模型列表响应。
+//
+// 除了 models（上游真实 key），还返回 aliases 与 suggested_mapping：
+// 上游的 model key 是 qfmodel/smodel 这类内部代号，直接拿去做模型名没法看；
+// 目录里其实带着真实名称（Qwen3.8-Flash/Sonus），因此给出「友好名 → key」的建议映射，
+// 前端优先用它填充 model_mapping，客户端里看到的便是 qoder-qwen3.8-flash。
+func qoderModelsPayload(catalog []qoder.CatalogModel, source, note string) map[string]any {
+	models := make([]string, 0, len(catalog))
+	aliases := make(map[string]string, len(catalog))
+	for _, m := range catalog {
+		models = append(models, m.Key)
+		if a := qoder.AliasFor(m); a != "" {
+			aliases[m.Key] = a
+		}
+	}
+	return map[string]any{
+		"status": "ok", "models": models, "count": len(models),
+		"aliases":           aliases,
+		"suggested_mapping": qoder.SuggestedMapping(catalog),
+		"source":            source, "note": note,
+	}
+}
+
+// codebuddyUpstreamModels 处理 CodeBuddy 系上游的「获取模型列表」。
+//
+// CodeBuddy（国内版/国际版同源）没有 OpenAI 风格的 GET /models（实测 404），
+// 模型清单只存在于官方客户端内置的产品配置，服务器不下发可拉取的目录。
+// 因此直接返回内置兜底清单（key 即上游真实模型名，稳定可配路由）。
+func (h *Handler) codebuddyUpstreamModels(w http.ResponseWriter, up *config.Upstream) {
+	catalog := codebuddy.BuiltinCatalog()
+	writeJSONStatus(w, http.StatusOK, codebuddyModelsPayload(catalog, "builtin",
+		"CodeBuddy 无 /models 端点，按官方客户端内置产品配置返回模型清单"))
+}
+
+// codebuddyModelsPayload 组装 CodeBuddy 模型列表响应。
+//
+// 模型 key 本身就是可读名（gpt-5.6-luna / glm-5.3 等），无需像 Qoder
+// 那样做代号→真名映射；但仍返回 models/aliases/suggested_mapping 同构结构，兼容
+// 前端「按建议映射填充 model_mapping」的现有逻辑。
+func codebuddyModelsPayload(catalog []codebuddy.CatalogModel, source, note string) map[string]any {
+	models := make([]string, 0, len(catalog))
+	aliases := make(map[string]string, len(catalog))
+	for _, m := range catalog {
+		models = append(models, m.Key)
+		if a := codebuddy.AliasFor(m); a != "" {
+			aliases[m.Key] = a
+		}
+	}
+	return map[string]any{
+		"status": "ok", "models": models, "count": len(models),
+		"aliases":           aliases,
+		"suggested_mapping": codebuddy.SuggestedMapping(catalog),
+		"source":            source, "note": note,
+	}
+}
+
 // TestUpstream 直接使用上游自己的 API Key 测试（POST /admin/upstreams/{name}/test）。
 // 绕过网关路由，直连该上游的 /v1/chat/completions，验证 key 与模型可用性。
 //
+// 例外：账号池类型上游（CodeBuddy 等，up.UsesVendorPool()）的凭证不是单个 API Key，
+// 而是池里各账号的 OAuth accessToken。这类上游必须走 pool.Forward() 复用真实转发链路，
+// 否则用 up.APIKey 直连官方端点只会被拦成 401（2026-09-17 实测）。
 func (h *Handler) TestUpstream(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	up := h.upstreamByName(name)
@@ -644,6 +784,12 @@ func (h *Handler) TestUpstream(w http.ResponseWriter, r *http.Request) {
 		body["reasoning_effort"] = req.ReasoningEffort
 	}
 	payload, _ := json.Marshal(body)
+
+	// 账号池类型上游：凭证在池里，不能走下面的 APIKey 直连。
+	if up.UsesVendorPool() {
+		h.testUpstreamViaVendorPool(w, r, up, req.Model, payload)
+		return
+	}
 
 	// opencode（Zen）上游：免费层有客户端身份闸门（stream + tools 声明 + opencode
 	// 身份头，见 proxy/opencode.go）。通用直连路径只设 Authorization，必然被
@@ -792,7 +938,7 @@ func (h *Handler) testUpstreamOpencode(
 	}
 
 	// SSE → chat.completion：前端 testUpstream 解析 choices[0].message.content。
-	if agg := proxy.SSEAggregateToCompletion(respBody); len(agg) > 0 {
+	if agg, _ := vendor.AggregateSSEToCompletion(respBody); len(agg) > 0 {
 		respBody = agg
 	}
 
@@ -815,9 +961,112 @@ func (h *Handler) testUpstreamOpencode(
 	})
 }
 
-// writeJSONStatus 带状态码写出 JSON 响应。
-func writeJSONStatus(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+// testUpstreamViaVendorPool 测试账号池类型上游（CodeBuddy 等）。
+//
+// 与上面的 APIKey 直连路径的区别：凭证来自账号池（每个账号各自的 OAuth accessToken），
+// 端点是厂商原生路径（CodeBuddy 为 /v2/chat/completions）。因此直接复用
+// pool.Forward()，让测试与线上转发走完全相同的链路（含选号、令牌刷新、换号重试）。
+//
+// payload 是已应用 model_mapping 的请求体；clientModel 用于欠费标记清除（与转发路径一致）。
+func (h *Handler) testUpstreamViaVendorPool(
+	w http.ResponseWriter,
+	r *http.Request,
+	up *config.Upstream,
+	clientModel string,
+	payload []byte,
+) {
+	name := up.Name
+	vendor := up.Vendor
+	if vendor == "" && up.IsCodeBuddy() {
+		vendor = "codebuddy" // 与 registerVendorPools 的兜底保持一致
+	}
+
+	pool := h.vendorPoolFor(vendor)
+	if pool == nil {
+		// 不退化用 APIKey 裸直连：那只会拿回误导性的 401，让人以为是账号失效。
+		hint := fmt.Sprintf("账号池未初始化：请确认已配置 upstream.%s.vendor=%s，然后重启服务（账号池在启动时建立，热重载不会重建）", name, vendor)
+		writeJSON(w, map[string]any{"status": "fail", "error": hint})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), upstreamTestTimeoutFor(up, h.cfg))
+	defer cancel()
+
+	started := time.Now()
+	res, ferr := pool.Forward(ctx, codebuddy.ForwardOptions{
+		Body:    payload,
+		Stream:  false, // 非流式：由池内聚合 SSE → chat.completion，便于前端直接展示
+		Timeout: int(upstreamTestTimeoutFor(up, h.cfg).Seconds()),
+	})
+	if ferr != nil {
+		writeJSON(w, map[string]any{
+			"status":      "fail",
+			"error":       "账号池转发失败: " + ferr.Error(),
+			"duration_ms": time.Since(started).Milliseconds(),
+		})
+		return
+	}
+	if res.Stream != nil {
+		defer res.Stream.Close()
+	}
+	totalMs := time.Since(started).Milliseconds()
+	via := fmt.Sprintf("%s（第 %d 次尝试）", res.AccountName, res.Attempts)
+
+	if res.Status >= 400 {
+		writeJSON(w, map[string]any{
+			"status":      "fail",
+			"code":        res.Status,
+			"error":       string(res.Body),
+			"via_account": via,
+			"duration_ms": totalMs,
+			"ttfb_ms":     totalMs,
+		})
+		return
+	}
+
+	// 账号池会返回聚合好的标准 chat.completion（可能为空完成：thinking 吃光 max_tokens）
+	warning := ""
+	if proxy.IsEmptyCompletion(res.Body) {
+		warning = "⚠ 响应内容为空：疑似思考型模型 max_tokens 不足，思考未完成即被截断（finish_reason=length）。请调大 max_tokens（如 512+）。"
+	}
+
+	// 欠费恢复：与 APIKey 路径一致，测试成功后清除欠费标记。
+	// 账号池上游按厂商整体计费，故按上游级 arrears 处理。
+	if h.store != nil {
+		cleared := false
+		if up.PerModelBilling && h.store.IsModelArrearRecorded(name, clientModel) {
+			if err := h.store.ClearModelArrears(name, clientModel); err == nil {
+				cleared = true
+				if h.px != nil {
+					h.px.ClearModelArrearCache(name, clientModel)
+				}
+			}
+		} else if up.Arrears {
+			if err := h.store.SetUpstreamArrears(name, 0); err == nil {
+				cleared = true
+			}
+		}
+		if cleared {
+			slog.Info("upstream arrear cleared via vendor pool test", "upstream", name, "model", clientModel)
+			if h.reload != nil {
+				_ = h.reload()
+			}
+		}
+	}
+
+	// body 可能为空（上游未返回内容）：json.RawMessage 传空 slice 会写出畸形 JSON
+	// （MarshalJSON 对非 nil 空 slice 返回空字节），导致响应体为空/非法。统一用合法 JSON。
+	bodyField := json.RawMessage("{}")
+	if len(res.Body) > 0 {
+		bodyField = res.Body
+	}
+
+	writeJSON(w, map[string]any{
+		"status":      "ok",
+		"body":        bodyField,
+		"warning":     warning,
+		"via_account": via,
+		"duration_ms": totalMs,
+		"ttfb_ms":     totalMs,
+	})
 }

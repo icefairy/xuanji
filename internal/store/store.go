@@ -76,6 +76,11 @@ type UpstreamRow struct {
 	// EnabledPtr 区分 JSON body 中 enabled 字段"未传"(nil) 与"显式传 0/1"。
 	// UpdateUpstream 用它避免未传时误禁用上游。
 	EnabledPtr *int `json:"-"`
+	// Vendor 厂商账号池标识（config 表键 upstream.<name>.vendor，upstreams 表无此列）。
+	// 仅用于 admin 读写透传；实际转发取值由 config.LoadFromDB 从 config 表加载。
+	Vendor string `json:"vendor"`
+	// VendorEndpoint 厂商后端地址（config 表键 upstream.<name>.vendor_endpoint）。
+	VendorEndpoint string `json:"vendor_endpoint"`
 	// BillingExemptPtr 区分 JSON body 中 billing_exempt 字段"未传"(nil) 与"显式传 0/1"。
 	BillingExemptPtr *int   `json:"-"`
 	CreatedAt        string `json:"created_at"`
@@ -595,6 +600,15 @@ func (s *Store) init() error {
 	ensureColumn(s.db, "api_tokens", "group_id", "group_id INTEGER NOT NULL DEFAULT 0")
 	ensureColumn(s.db, "api_tokens", "allowed_models", "allowed_models TEXT NOT NULL DEFAULT ''")
 	ensureColumn(s.db, "api_tokens", "quota_override", "quota_override TEXT NOT NULL DEFAULT '{}'")
+	// 厂商账号（CodeBuddy 等需要 OAuth 登录态 + 每日签到的上游）。
+	// 单独建表而非塞进 upstreams：账号是有生命周期的实体，且可多个账号共用一个端点。
+	if err := initVendorAccountSchema(s.db); err != nil {
+		return err
+	}
+	// Daily Active（国际版每日活跃奖励）观测表：只读观测，不伪造客户端行为。
+	if err := initDailyActiveObs(s.db); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1457,7 +1471,7 @@ func (s *Store) DeleteUpstream(name string) error {
 //   - upstreams 行
 //   - request_log 中涉及该上游的记录（级联删除，与单条删除一致）
 //   - routing_rules 里对该上游的引用
-//   - config 表中该上游的衍生配置键（upstream.<name>.*，如 per_model_billing）
+//   - config 表中该上游的衍生配置键（upstream.<name>.*，如 per_model_billing/vendor）
 //   - upstream_model_arrears / model_token_limits 中该上游的衍生记录
 //
 // 与逐个调用 DeleteUpstream 相比：一次事务、一次规则遍历、一次每日统计重算，

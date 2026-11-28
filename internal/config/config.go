@@ -299,6 +299,15 @@ type Upstream struct {
 	// 路由仅跳过该上游的该模型；false 时欠费记整个上游（默认）。
 	// 存储用 config 表键 upstream.<name>.per_model_billing。
 	PerModelBilling bool `yaml:"per_model_billing"`
+	// Vendor 厂商账号标识（type=codebuddy 等账号池类型上游必填）：
+	// 转发时从 vendor_accounts 表按该标识取账号池，选号/刷新令牌/换号重试。
+	// 存储用 config 表键 upstream.<name>.vendor。
+	Vendor string `yaml:"vendor"`
+	// VendorEndpoint 厂商后端地址（type=codebuddy 时生效）；
+	// 空则用 internal/provider/codebuddy 的默认后端（copilot.tencent.com）。
+	// 国际版账号填 https://www.codebuddy.ai。
+	// 存储用 config 表键 upstream.<name>.vendor_endpoint。
+	VendorEndpoint string `yaml:"vendor_endpoint"`
 	// Timeout 上游请求超时秒数（连接+非流式整体）；0=跟随全局 retry.upstream_timeout（默认 60）。
 	// 慢速兜底上游（如本地一体机）建议单独调大（如 300），避免响应稍慢就被全局超时误判失败导致 502。
 	Timeout     int          `yaml:"timeout"`
@@ -323,6 +332,84 @@ func (u *Upstream) IsAnthropic() bool {
 	return strings.EqualFold(u.Type, "anthropic")
 }
 
+// IsCodeBuddy 判断上游是否为腾讯 CodeBuddy（账号池 + OAuth 登录态）。
+//
+// 与其它 Upstream 的本质区别：CodeBuddy 的凭证不是「一个 key」，而是一批账号的
+// OAuth 登录态，需要定期刷新令牌、每日签到领积分、按积分与冷却选号。
+// 这些能力由 internal/provider/codebuddy 提供，本字段只标记走哪条转发路径。
+func (u *Upstream) IsCodeBuddy() bool {
+	return strings.EqualFold(u.Type, "codebuddy") || strings.EqualFold(u.Vendor, "codebuddy")
+}
+
+// IsWorkbuddy 判断上游是否为 WorkBuddy（**历史厂商标识**）。
+//
+// 2026-11-09 起 WorkBuddy 不再是独立厂商：国内版 WorkBuddy 与国内版 CodeBuddy 是
+// 同一套账户/积分体系，国际版亦然，上游对话后端同源。两者统一由 codebuddy 账号池
+// 承接，平台（国内/国际）按**账号 domain** 自动选择，端点写死在
+// internal/provider/codebuddy（PlatformEndpoints），无需任何配置项。
+//
+// 保留本方法只为兼容库里旧数据（upstream.<name>.vendor=workbuddy / type=workbuddy）：
+// 它们仍会被识别为账号池上游，并归一进 codebuddy 池。
+func (u *Upstream) IsWorkbuddy() bool {
+	return strings.EqualFold(u.Type, "workbuddy") || strings.EqualFold(u.Vendor, "workbuddy")
+}
+
+// IsQoder 判断上游是否为 Qoder（qodercli / api3.qoder.sh，账号池 + 本机登录态）。
+//
+// 与 CodeBuddy 的差异：Qoder 的登录态与本机 machine_id 绑定，只能承载本机
+// 已登录的那一个账号，不存在多账号轮换。协议也不兼容 OpenAI（COSY 签名 +
+// 自定义请求体编码），差异收敛在 internal/provider/qoder。
+func (u *Upstream) IsQoder() bool {
+	return strings.EqualFold(u.Type, "qoder") || strings.EqualFold(u.Vendor, "qoder")
+}
+
+// UsesVendorPool 判断上游是否由「厂商账号池」承接转发（account pool 型上游）。
+//
+// 判定依据是配了 Vendor（账号厂商标识）或 Type 命中某个账号池厂商，而不是看协议：
+// CodeBuddy 的对话协议本来就是 OpenAI 兼容（type=openai），差异全在凭证形态上；
+// Qoder 则连协议都不兼容。两种情况都只需在配置里加一个 vendor 键即可切换路径。
+func (u *Upstream) UsesVendorPool() bool {
+	return strings.TrimSpace(u.Vendor) != "" || u.IsCodeBuddy() || u.IsQoder()
+}
+
+// officialGatewayVendors 是「上游是厂商自家官方网关」的厂商标识集合。
+//
+// 为什么需要这个概念：CodeBuddy / WorkBuddy 的 /v2/chat/completions 不是普通
+// 第三方 OpenAI 兼容端点，而是厂商的**权威协议转换网关**——请求按 body.model
+// 在服务端 dispatch 到真实厂商（DeepSeek/Kimi/GLM/GPT…），由网关自己完成
+// reasoning_effort / max_tokens / thinking 等参数的方言转换。
+//
+// 官方 CLI 对此有明确证据（app.asar 的 prepareCompatibleModelRequest）：
+//
+//	if (isProductGatewayHost(host, [...])) return { body, skippedProductGateway: true, appliedRules: [] }
+//
+// 即：请求发往官方网关时，models.json 里的兼容规则链（SdkFieldCleanup /
+// ReasoningEffortSupport / ThinkingEffortTranslator / ThinkingFormatTranslator /
+// MaxTokensField / CacheControlFormat / ToolResultName / TemperatureSupport /
+// ReasoningContentBackfill / ToolCallThoughtSignature / ToolSchemaSanitize …）
+// **一条都不跑**，body 原样发出。
+//
+// 网关若对这类上游再做一遍 normalizeThinkingEffort（按模型名前缀猜模型族，
+// 把 glm-5.3 的 max 改成 xhigh、给 kimi-k2.6 塞 thinking.type 等）就是二次转换，
+// 与官方网关的期望不符，会被判为非法请求直接 400。因此这类上游必须跳过
+// 全部「为第三方宽松端点准备的」请求体改写。
+var officialGatewayVendors = map[string]bool{
+	// workbuddy 是历史标识（2026-11-09 起并入 codebuddy），保留以免旧配置失去该语义。
+	"workbuddy": true,
+	"codebuddy": true, // 含国内版（copilot.tencent.com / *.codebuddy.cn）与国际版（www.codebuddy.ai）
+}
+
+// IsOfficialGateway 判断上游是否为厂商官方网关（账号池型 + 官方厂商）。
+//
+// 为 true 时转发链路必须跳过所有「客户端语义适配」类请求体改写，只保留
+// 官方 CLI 同样会做的动作（强制流式、include_usage、剥离 prompt_cache 私有参数）。
+// 见 internal/proxy/proxy.go 的 forwardOnce。
+func (u *Upstream) IsOfficialGateway() bool {
+	if u == nil || !u.UsesVendorPool() {
+		return false
+	}
+	return officialGatewayVendors[strings.ToLower(strings.TrimSpace(u.Vendor))]
+}
 
 // IsGemini 判断上游是否为 Google Gemini 原生协议。
 func (u *Upstream) IsGemini() bool {
@@ -779,6 +866,15 @@ func LoadFromDB(s *store.Store) (*Config, error) {
 		// 每上游 per_model_billing 开关：config 表键 upstream.<name>.per_model_billing
 		if v, ok := all["upstream."+u.Name+".per_model_billing"]; ok {
 			up.PerModelBilling = strings.TrimSpace(v) == "true" || strings.TrimSpace(v) == "1"
+		}
+		// 每上游厂商账号标识（type=codebuddy 等账号池类型上游用）：
+		// config 表键 upstream.<name>.vendor，指向 vendor_accounts.vendor。
+		if v, ok := all["upstream."+u.Name+".vendor"]; ok {
+			up.Vendor = strings.TrimSpace(v)
+		}
+		// 厂商后端地址（CodeBuddy 国际版等）：config 表键 upstream.<name>.vendor_endpoint。
+		if v, ok := all["upstream."+u.Name+".vendor_endpoint"]; ok {
+			up.VendorEndpoint = strings.TrimSpace(v)
 		}
 		cfg.Upstreams = append(cfg.Upstreams, up)
 	}

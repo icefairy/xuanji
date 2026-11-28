@@ -158,6 +158,8 @@ func (h *Handler) recordDebugCandidate(
 	up *config.Upstream,
 	upstreamModel string,
 	upStatus, finalStatus int,
+	vendorName string,
+	streamOut *streamOutcome,
 	ferr error,
 	upReq *debugUpstreamRequest,
 	clientBody []byte,
@@ -165,7 +167,7 @@ func (h *Handler) recordDebugCandidate(
 	if att == nil || h.debugReady() == nil {
 		return
 	}
-	rec := newDebugRecord(att, up, upstreamModel, upStatus, finalStatus, ferr)
+	rec := newDebugRecord(att, up, upstreamModel, vendorName, upStatus, finalStatus, streamOut, ferr)
 	rec.RawRequest = rawClientBodyValue(clientBody)
 	if upReq != nil && upReq.get != nil {
 		rec.UpstreamRequest = jsonBodyValue(upReq.get())
@@ -215,24 +217,27 @@ type debugRecord struct {
 	ClientModel     string          `json:"client_model"`
 	Upstream        string          `json:"upstream"`
 	UpstreamModel   string          `json:"upstream_model"`
+	Vendor          string          `json:"vendor,omitempty"`
 	UpstreamStatus  int             `json:"upstream_status"`
 	FinalStatus     int             `json:"final_status"`
 	Final           bool            `json:"final"`
 	Attempt         int             `json:"attempt"`
 	Stream          bool            `json:"stream"`
 	Error           string          `json:"error"`
+	VendorError     string          `json:"vendor_error,omitempty"`
 	RawRequest      json.RawMessage `json:"raw_request"`
 	UpstreamRequest json.RawMessage `json:"upstream_request,omitempty"`
 }
 
-func newDebugRecord(att *debugAttempt, up *config.Upstream, upstreamModel string,
-	upStatus, finalStatus int, ferr error) *debugRecord {
+func newDebugRecord(att *debugAttempt, up *config.Upstream, upstreamModel, vendorName string,
+	upStatus, finalStatus int, streamOut *streamOutcome, ferr error) *debugRecord {
 	rec := &debugRecord{
 		Timestamp:      time.Now().Format(time.RFC3339Nano),
 		RequestID:      att.RequestID,
 		Endpoint:       att.Endpoint,
 		ClientModel:    att.ClientModel,
 		UpstreamModel:  upstreamModel,
+		Vendor:         vendorName,
 		UpstreamStatus: upStatus,
 		FinalStatus:    finalStatus,
 		Final:          false,
@@ -244,6 +249,21 @@ func newDebugRecord(att *debugAttempt, up *config.Upstream, upstreamModel string
 	}
 	if ferr != nil {
 		rec.Error = ferr.Error()
+	}
+	if streamOut != nil {
+		if streamOut.readErr != nil && rec.Error == "" {
+			rec.Error = "stream read error: " + streamOut.readErr.Error()
+		}
+		if streamOut.lastError != "" {
+			rec.VendorError = streamOut.lastError
+		}
+		if streamOut.errDetail != "" {
+			if rec.Error == "" {
+				rec.Error = streamOut.errDetail
+			} else {
+				rec.Error += "; " + streamOut.errDetail
+			}
+		}
 	}
 	return rec
 }
@@ -274,4 +294,12 @@ func jsonBodyValue(b []byte) json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(enc)
+}
+
+// debugVendorMeta 返回该上游的厂商标识（账号池类上游记录 vendor 便于区分）。
+func debugVendorMeta(up *config.Upstream) string {
+	if up == nil {
+		return ""
+	}
+	return up.Vendor
 }

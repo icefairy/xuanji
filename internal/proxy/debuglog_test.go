@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,10 +13,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/icefairy/xuanji/internal/config"
 	"github.com/icefairy/xuanji/internal/debuglog"
+	"github.com/icefairy/xuanji/internal/provider/vendor"
 	"github.com/icefairy/xuanji/internal/router"
+	"github.com/icefairy/xuanji/internal/store"
 	"github.com/tidwall/gjson"
 )
 
@@ -560,6 +564,117 @@ func TestDebugLog_ConcurrentRequests(t *testing.T) {
 	}
 }
 
+// ===== 厂商账号池（CodeBuddy）路径 =====
+
+// statusVendorPool 是返回固定状态/错误的账号池桩。
+type statusVendorPool struct {
+	status int
+	body   []byte
+	err    error
+	// lastErr 模拟池内换号诊断（如「429 冷却」）
+	lastErr  string
+	gotBody  []byte
+	attempts int
+}
+
+func (p *statusVendorPool) Vendor() string { return "codebuddy" }
+
+func (p *statusVendorPool) Forward(_ context.Context, opts vendor.ForwardOptions) (*vendor.ForwardResult, error) {
+	p.attempts++
+	p.gotBody = append([]byte(nil), opts.Body...)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return &vendor.ForwardResult{Status: p.status, Body: p.body, LastError: p.lastErr}, nil
+}
+
+func (p *statusVendorPool) EnsureValidToken(context.Context, *store.VendorAccount) error { return nil }
+func (p *statusVendorPool) RefreshCredits(context.Context, *store.VendorAccount) (*vendor.Credits, error) {
+	return &vendor.Credits{}, nil
+}
+func (p *statusVendorPool) ClearCooldown(int64)           {}
+func (p *statusVendorPool) IsCoolingDown(int64) bool      { return false }
+func (p *statusVendorPool) CooldownUntil(int64) time.Time { return time.Time{} }
+
+// TestDebugLog_VendorPoolCandidate 厂商账号池（CodeBuddy）异常同样精确归因：
+// upstream / vendor / upstream_status / final / 请求体都必须在。
+func TestDebugLog_VendorPoolCandidate(t *testing.T) {
+	cfg := &config.Config{
+		Retry: config.Retry{MaxRetries: 0, RetryStatuses: []int{500, 502, 503, 504}},
+	}
+	cfg.Proxy.DebugRequestLog = true
+	cfg.Upstreams = []config.Upstream{{
+		Name: "cb", Type: "codebuddy", Vendor: "codebuddy",
+		BaseURL: "http://127.0.0.1:1", APIKey: "x", Priority: 10, Weight: 100,
+		Models: []string{"cb-model"},
+	}}
+	cfg.Routing = config.Routing{
+		DefaultStrategy: "primary_backup",
+		Rules:           []config.Rule{{Model: "cb-model", Upstreams: []string{"cb"}, Strategy: "primary_backup"}},
+	}
+	h := New(cfg, router.New(cfg), nil)
+	pool := &statusVendorPool{status: 500, body: []byte(`{"code":11133,"msg":"rejected"}`), lastErr: "账号 #3 429 冷却"}
+	h.SetVendorPool("codebuddy", pool)
+
+	dir := t.TempDir()
+	w, err := debuglog.New(dir, debuglog.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	h.SetDebugLog(w)
+
+	body := `{"model":"cb-model","messages":[{"role":"user","content":"池路径请求"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.ChatCompletions(rec, req)
+
+	if pool.attempts == 0 {
+		t.Fatal("账号池未被调用")
+	}
+	data, err := os.ReadFile(w.Path())
+	if err != nil {
+		t.Fatalf("读取日志失败: %v", err)
+	}
+	var rows []map[string]any
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("非法 JSON 行: %v", err)
+		}
+		rows = append(rows, m)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("记录数 = %d, want 1: %s", len(rows), data)
+	}
+	r := rows[0]
+	if got := mustString(t, r["upstream"]); got != "cb" {
+		t.Errorf("upstream = %q, want cb", got)
+	}
+	if got := mustString(t, r["vendor"]); got != "codebuddy" {
+		t.Errorf("vendor = %q, want codebuddy", got)
+	}
+	if got := r["upstream_status"].(float64); got != 500 {
+		t.Errorf("upstream_status = %v, want 500", got)
+	}
+	if !r["final"].(bool) {
+		t.Error("单候选失败应 final=true")
+	}
+	if got := mustString(t, r["vendor_error"]); !strings.Contains(got, "429") {
+		t.Errorf("vendor_error 应保留池内换号诊断, got %q", got)
+	}
+	upReq, ok := r["upstream_request"].(map[string]any)
+	if !ok {
+		t.Fatalf("upstream_request 缺失: %#v", r["upstream_request"])
+	}
+	if got := gjson.GetBytes(mustJSONBytes(t, upReq), "messages.0.content").String(); got != "池路径请求" {
+		t.Errorf("upstream_request 内容不符: %q", got)
+	}
+}
+
 // TestDebugLog_HotSwapAndClose 热替换：写入新 writer 后旧 writer 不再收到记录；
 // 关闭（SetDebugLog(nil)）后不再写任何文件。
 func TestDebugLog_HotSwapAndClose(t *testing.T) {
@@ -631,6 +746,9 @@ func mustJSONBytes(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// 静态断言：确保测试桩实现了 vendor.Pool（防止接口漂移后测试静默失效）。
+var _ vendor.Pool = (*statusVendorPool)(nil)
 
 // errBoom 供需要 error 的桩使用。
 var errBoom = errors.New("boom")
