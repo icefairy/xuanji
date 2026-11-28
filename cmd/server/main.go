@@ -1271,6 +1271,11 @@ func registerVendorPools(cfg *config.Config, st *store.Store, px *proxy.Handler)
 				"hint", "退役本地代理后请把 base_url 改成 "+ep)
 		}
 	}
+	// 兜底：vendor_accounts 表里还有账号但配置里没对应厂商上游时（例如把
+	// 账号池上游从配置里删了、只留签到/保活职责），仍要为这些厂商建池，
+	// 否则每日签到调度与令牌刷新都不会跑。方案 A 里 xuanji 是 codebuddy
+	// 唯一刷新方，这条兜底正是它「纯保活模式」的启动依据。
+	ensureEndpointsFromVendorAccounts(st, endpoints)
 	for vendorName, endpoint := range endpoints {
 		cooldown := cooldown429For(st, vendorName)
 		p := vendorPool(vendorName)
@@ -1301,6 +1306,41 @@ func registerVendorPools(cfg *config.Config, st *store.Store, px *proxy.Handler)
 		slog.Info("vendor account pool registered", "vendor", vendorName,
 			"endpoint", endpointOf(p), "cooldown_429", cooldown.String())
 	}
+}
+
+// ensureEndpointsFromVendorAccounts 把 vendor_accounts 表里存在、但配置里没有
+// 上游的厂商补进 endpoints（endpoint 留空 = 按账号 domain 自动选平台）。
+//
+// 用途（方案 A）：让 xuanji 在「不承担转发、只负责刷新令牌 + 每日签到」的
+// 部署形态下，仍会为 codebuddy 建池并启动签到调度。查询失败不致命，只记告警。
+func ensureEndpointsFromVendorAccounts(st *store.Store, endpoints map[string]string) {
+	if st == nil || endpoints == nil {
+		return
+	}
+	accounts, err := st.ListVendorAccounts("")
+	if err != nil {
+		slog.Warn("读取 vendor_accounts 失败（跳过纯保活建池兜底）", "error", err)
+		return
+	}
+	for _, a := range accounts {
+		v := canonicalVendorName(a.Vendor)
+		if v == "" {
+			continue
+		}
+		if _, ok := endpoints[v]; !ok {
+			endpoints[v] = ""
+			slog.Info("vendor 账号存在但无对应上游，按纯保活建池", "vendor", v)
+		}
+	}
+}
+
+// canonicalVendorName 把历史厂商标识归一（workbuddy→codebuddy）。
+func canonicalVendorName(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "workbuddy" {
+		return "codebuddy"
+	}
+	return v
 }
 
 // canonicalVendor 返回上游对应的**规范厂商标识**（台账与账号池的唯一 key）。

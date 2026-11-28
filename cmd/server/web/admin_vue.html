@@ -952,6 +952,51 @@
           border-top: 1px solid var(--line);
         }
       }
+      /* ---- 移动端（≤768px）适配：统计/日志/上游等宽表 ---- */
+      @media (max-width: 768px) {
+        /* 表格改为独立横向滚动块：不再撑破页面、列也不再被压扁截断。
+           display:block + overflow-x 是通用响应式表格做法，保留列对齐
+           同时可左右滑动（触摸板/手指横滑查看宽列）。 */
+        .tab-content table,
+        .table-panel table {
+          display: block;
+          width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+          white-space: nowrap;
+          font-size: 12px;
+        }
+        .tab-content table th,
+        .tab-content table td {
+          padding: 7px 8px;
+        }
+        /* 顶部工具条 / 筛选栏 / 操作按钮行允许换行，避免挤成一条被裁掉 */
+        .metrics-toolbar,
+        .pager,
+        .log-filters,
+        .ops {
+          flex-wrap: wrap;
+        }
+        [style*="display: flex"] {
+          flex-wrap: wrap;
+        }
+        .metrics-toolbar .spacer {
+          display: none;
+        }
+        .ops {
+          white-space: normal;
+        }
+        .ops .btn {
+          margin: 2px 4px 2px 0;
+        }
+        /* 图表在窄屏收紧高度，避免竖向占满整屏 */
+        #dailyChart {
+          height: 220px !important;
+        }
+        #dailyCostChart {
+          height: 150px !important;
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         * {
           animation: none !important;
