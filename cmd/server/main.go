@@ -1327,11 +1327,25 @@ func ensureEndpointsFromVendorAccounts(st *store.Store, endpoints map[string]str
 		if v == "" {
 			continue
 		}
+		// 只对真正有账号池实现的厂商建池；trae 等尚无池实现的厂商跳过，
+		// 不然会每次启动打一条「未知的账号池厂商」ERROR。
+		if !vendorPoolSupported(v) {
+			continue
+		}
 		if _, ok := endpoints[v]; !ok {
 			endpoints[v] = ""
 			slog.Info("vendor 账号存在但无对应上游，按纯保活建池", "vendor", v)
 		}
 	}
+}
+
+// vendorPoolSupported 报告某厂商是否有账号池实现（与 newVendorPool 的 case 对齐）。
+func vendorPoolSupported(v string) bool {
+	switch v {
+	case "codebuddy", "workbuddy", "cline", "qoder":
+		return true
+	}
+	return false
 }
 
 // canonicalVendorName 把历史厂商标识归一（workbuddy→codebuddy）。
