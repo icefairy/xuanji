@@ -42,6 +42,11 @@ var clientErrReasons = []string{
 	"model name not found",
 	"invalid model",
 	"model not found",
+	// 下划线形式的错误分类码（与空格形式同义，各家写法不一）。
+	// 2026-11-29 实测 vercel：“Model 'hy4-flash-bench' not found”+type=model_not_found。
+	// 模型名夹在 message 中间，空格形式子串不连续；靠 upstreamErrorText 拼入的
+	// type 字段才得到连续的 "model_not_found"，所以必须同时收录下划线形式。
+	"model_not_found",
 	"is not supported",
 	"does not exist",
 	"no such model",
@@ -253,8 +258,24 @@ func upstreamErrorText(respBody []byte) string {
 	for _, path := range []string{"error.message", "message", "msg", "detail"} {
 		if s := gjson.GetBytes(respBody, path).String(); s != "" {
 			// error.param 是同一错误对象内的补充说明，与 message 同源，拼上以覆盖具体原因。
+			// 注意：部分上游（如 vercel AI Gateway）把 param 写成**对象**而不是字符串，
+			// gjson.String() 对对象返回空，该分支自然不会拼入。
 			if p := gjson.GetBytes(respBody, "error.param").String(); p != "" {
-				return s + " " + p
+				s += " " + p
+			}
+			// error.type / error.code 也是同一错误对象的自带分类，一并拼上。
+			//
+			// 为什么必须拼 type（2026-11-29 实测 vercel）：
+			//   message="Model 'hy4-flash-bench' not found"    ← 模型名夹在中间
+			//   type="model_not_found"                         ← 这才是判别依据
+			// 只取 message 时，“model not found”这个子串因被模型名隔开而不连续，
+			// 特征表匹配不上 → 7 次“模型不存在”的 404 全进了 mark_failed，
+			// 把 vercel 的上游级 fails 推到 dead，连带拉黑它所有可用模型。
+			// 拼上 type 后，“model_not_found” 是连续子串，稳定命中。
+			for _, p := range []string{"error.type", "error.code"} {
+				if v := gjson.GetBytes(respBody, p).String(); v != "" {
+					s += " " + v
+				}
 			}
 			return s
 		}

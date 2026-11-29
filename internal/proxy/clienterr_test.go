@@ -115,6 +115,40 @@ func TestIsClientRequestError(t *testing.T) {
 			want:   true,
 		},
 		{
+			// 2026-11-29 实测 vercel AI Gateway（7 次 404，全部进了 mark_failed）：
+			//   message="Model 'hy4-flash-bench' not found"
+			//   type=model_not_found
+			//   param={"modelId":"hy4-flash-bench"}   ← 注意是**对象**，不是字符串
+			//
+			// 为什么原来匹配不上：特征表里是子串 "model not found"，
+			// 而实际措辞是 "Model '<模型名>' not found"——模型名夹在中间，
+			// 子串不连续。且上游自己给了 type=model_not_found，却因为
+			// upstreamErrorText 只取 error.message / message / msg / detail，
+			// 把最有判别力的 type 字段漏掉了。
+			//
+			// 不归入本表的后果：7 次不存在的模型 404 全部 mark_failed，
+			// 把 vercel 的上游级 fails 推到 dead，连带拉黑它所有可用模型。
+			name:   "vercel Model '<模型名>' not found + type=model_not_found（2026-11-29 实测）",
+			status: http.StatusNotFound,
+			body:   `{"error":{"message":"Model 'hy4-flash-bench' not found","type":"model_not_found","param":{"modelId":"hy4-flash-bench"}}}`,
+			want:   true,
+		},
+		{
+			// 反推保护：只靠 type 就能判，不依赖 message 里是否含模型名。
+			// 上游把 message 写得含糊、但 type 明确时，也应归类。
+			name:   "含糊 message 但 type=model_not_found",
+			status: http.StatusNotFound,
+			body:   `{"error":{"message":"The requested resource is unavailable","type":"model_not_found"}}`,
+			want:   true,
+		},
+		{
+			// 反向保护：404 但完全不是模型问题（路径写错）仍应判上游/配置故障。
+			name:   "404 但非模型问题（不得因宽泛匹配误放过）",
+			status: http.StatusNotFound,
+			body:   `{"error":{"message":"404 page not found"}}`,
+			want:   false,
+		},
+		{
 			// 2026-10-28 实测 stepfun（step-3.7-flash，11 次）：
 			// 客户端会话里有空名 tool_call，上游正确拒绝。同一上游同日 499 次 200，
 			// 换个合法请求即可成功 → 属客户端请求内容问题，不该打上游健康。
