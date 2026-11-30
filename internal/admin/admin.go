@@ -179,6 +179,11 @@ type upstreamResponse struct {
 	// Timeout 请求超时（秒，0=跟随全局 retry.upstream_timeout）。GET 必须回传，
 	// 否则前端编辑表单回显 0，提交时 parseInt||0 会把已配置值误清零（2026-09-10 实测）。
 	Timeout int `json:"timeout"`
+	// BalanceSupported 该上游地址是否支持余额查询（仅 DeepSeek 官方 api.deepseek.com）。
+	// 前端据此决定「查余额」按钮是否显示，而不是靠名字/类型猜。
+	BalanceSupported bool `json:"balance_supported"`
+	// Balance 最近一次查询到的余额（config 表缓存，24 小时内有效）；nil=从未查询。
+	Balance *upstreamBalance `json:"balance,omitempty"`
 }
 
 // fastFailState 返回上游是否处于快速失败黑名单（渠道级判断，不区分模型）。
