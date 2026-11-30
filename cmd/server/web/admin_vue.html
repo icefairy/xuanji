@@ -554,6 +554,16 @@
         background: none;
         color: var(--ink-4);
       }
+      /* 上游列表状态列内联的余额（如「正常（余额 ¥46.35）」） */
+      .up-balance {
+        margin-left: 4px;
+        font-size: 12px;
+        color: var(--ink-3);
+        white-space: nowrap;
+      }
+      .up-balance-low {
+        color: var(--bad);
+      }
       .rule-upstream {
         display: inline-flex;
         align-items: center;
@@ -1101,7 +1111,6 @@
               <th>状态</th>
               <th>权重</th>
               <th>延迟(ms)</th>
-              <th>余额</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -1147,9 +1156,16 @@
                   v-else
                   class="badge"
                   :class="u.fast_fail ? 'badge-orange' : (u.state==='healthy' ? 'badge-green' : (u.state==='degraded' ? 'badge-orange' : 'badge-red'))"
-                  :title="u.fast_fail ? '快速失败黑名单中，后台每35分钟自动探测恢复' : ''"
-                  >{{ u.fast_fail ? '降级' : (u.state==='healthy' ? '正常' :
-                  (u.state==='degraded' ? '降级' : '不可用')) }}</span
+                  :title="statusTitle(u)"
+                  >{{ statusBase(u) }}</span
+                >
+                <!-- 余额按需内联：只有查过且有值的上游（DeepSeek 官方）才显示 -->
+                <span
+                  v-if="u.balance && u.balance.ok"
+                  class="up-balance"
+                  :class="{ 'up-balance-low': u.balance.available === false }"
+                  :title="balanceTitle(u.balance)"
+                  >（余额 {{ balanceShort(u.balance) }}）</span
                 >
               </td>
               <td>
@@ -1170,17 +1186,6 @@
                 />
               </td>
               <td>{{ u.latency_ms ? fmtNum(u.latency_ms, 0) : '-' }}</td>
-              <td style="font-size: 12px; white-space: nowrap">
-                <span
-                  v-if="u.balance && u.balance.ok"
-                  :title="balanceTitle(u.balance)"
-                  :style="{color: u.balance.available === false ? '#a03a30' : '#2f6b46'}"
-                  >{{ u.balance.currency === 'USD' ? '$' : '¥' }}{{ u.balance.total }}</span
-                >
-                <span v-else-if="u.balance && u.balance.error" class="badge badge-red" :title="u.balance.error">失败</span>
-                <span v-else-if="u.balance_supported" style="color: #a39a8e">未查询</span>
-                <span v-else style="color: #c9c2b6">-</span>
-              </td>
               <td class="ops">
                 <button class="btn" @click="toggleUpstream(u)">
                   {{ u.enabled ? '禁用' : '启用' }}
@@ -4972,7 +4977,7 @@ curl -sS "$BASE/v1/messages" \\
                 var msg =
                   (e.response && e.response.data && e.response.data.error) ||
                   e.message;
-                alert("请求失败: " + msg);
+                if (!opts.silent) alert("请求失败: " + msg);
                 throw e;
               });
             },
@@ -5526,6 +5531,13 @@ curl -sS "$BASE/v1/messages" \\
                       return names[n];
                     },
                   );
+                  // 支持余额查询（DeepSeek 官方）但本地还没有缓存的上游，静默查一次，
+                  // 让「状态」列直接带出余额，不必用户逐行点按钮。
+                  self.upstreams.forEach(function (u) {
+                    if (u.balance_supported && !u.balance) {
+                      self.fetchBalance(u, true);
+                    }
+                  });
                 })
                 .catch(function () {});
             },
@@ -7205,16 +7217,19 @@ curl -sS "$BASE/v1/messages" \\
             },
             // 查余额（仅 DeepSeek 官方端点）：直连上游 GET /user/balance，
             // 结果同时写回列表行与后端缓存（config 表 upstream.<name>.balance，24h 有效）。
-            fetchBalance: function (row) {
+            // silent=true：后台静默查询（列表加载时自动拉），失败只写缓存不弹窗。
+            fetchBalance: function (row, silent) {
               var self = this;
               if (!row || !row.name) return;
               self.balanceLoading = Object.assign({}, self.balanceLoading, { [row.name]: true });
               self
-                .api("/admin/upstreams/" + encodeURIComponent(row.name) + "/balance")
+                .api("/admin/upstreams/" + encodeURIComponent(row.name) + "/balance", {
+                  silent: !!silent,
+                })
                 .then(function (r) {
                   var b = (r.data && r.data.balance) || null;
                   if (b) row.balance = b;
-                  if (b && !b.ok && b.error) alert("查询失败：" + b.error);
+                  if (b && !b.ok && b.error && !silent) alert("查询失败：" + b.error);
                 })
                 .catch(function () {
                   // api() 已统一 alert 错误信息，这里只清理按钮状态
@@ -7224,6 +7239,31 @@ curl -sS "$BASE/v1/messages" \\
                   delete next[row.name];
                   self.balanceLoading = next;
                 });
+            },
+            // 状态列文案：只看健康/快速失败（余额另起一个 span 内联显示）。
+            // 单独「余额」列已去掉（只有极少数 DeepSeek 官方行有数据，
+            // 按需内联到状态列更省横向空间）。
+            statusBase: function (u) {
+              return u.fast_fail
+                ? "降级"
+                : u.state === "healthy"
+                  ? "正常"
+                  : u.state === "degraded"
+                    ? "降级"
+                    : "不可用";
+            },
+            statusTitle: function (u) {
+              var tips = [];
+              if (u.fast_fail) tips.push("快速失败黑名单中，后台每35分钟自动探测恢复");
+              if (u.balance && !u.balance.ok && u.balance.error) {
+                tips.push("余额查询失败：" + u.balance.error);
+              }
+              return tips.join("\n\n");
+            },
+            // 余额短格式：¥46.35 / $5.00
+            balanceShort: function (b) {
+              if (!b) return "-";
+              return (b.currency === "USD" ? "$" : "¥") + (b.total || "0");
             },
             // 余额单元格的悬停提示：赠金/充值构成 + 查询时间
             balanceTitle: function (b) {
