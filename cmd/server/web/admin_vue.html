@@ -1153,7 +1153,6 @@
               <th>权重</th>
               <th>延迟(ms)</th>
               <th>余额</th>
-              <th>模型数</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -1233,7 +1232,6 @@
                 <span v-else-if="u.balance_supported" style="color: #a39a8e">未查询</span>
                 <span v-else style="color: #c9c2b6">-</span>
               </td>
-              <td>{{ u.model_count }}</td>
               <td class="ops">
                 <button class="btn" @click="toggleUpstream(u)">
                   {{ u.enabled ? '禁用' : '启用' }}
