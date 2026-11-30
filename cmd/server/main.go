@@ -823,6 +823,8 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 	mux.HandleFunc("POST /admin/upstreams/{name}/clone", adminAuth(admHandler.CloneUpstream))
 	mux.HandleFunc("POST /admin/upstreams/{name}/test", adminAuth(admHandler.TestUpstream))
 	mux.HandleFunc("GET /admin/upstreams/{name}/models", adminAuth(admHandler.UpstreamModels))
+	// 余额查询（仅 DeepSeek 官方 api.deepseek.com：GET /user/balance）
+	mux.HandleFunc("GET /admin/upstreams/{name}/balance", adminAuth(admHandler.UpstreamBalance))
 	mux.HandleFunc("POST /admin/rules", adminAuth(admHandler.CreateRoutingRule))
 	mux.HandleFunc("PUT /admin/rules/{model}", adminAuth(admHandler.UpdateRoutingRule))
 	mux.HandleFunc("DELETE /admin/rules/{model}", adminAuth(admHandler.DeleteRoutingRule))
@@ -847,6 +849,7 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 	mux.HandleFunc("POST /api/admin/upstreams/{name}/clone", adminKeyAuth(admHandler.CloneUpstream))
 	mux.HandleFunc("POST /api/admin/upstreams/{name}/test", adminKeyAuth(admHandler.TestUpstream))
 	mux.HandleFunc("GET /api/admin/upstreams/{name}/models", adminKeyAuth(admHandler.UpstreamModels))
+	mux.HandleFunc("GET /api/admin/upstreams/{name}/balance", adminKeyAuth(admHandler.UpstreamBalance))
 	mux.HandleFunc("GET /api/admin/rules", adminKeyAuth(admHandler.Rules))
 	mux.HandleFunc("POST /api/admin/rules", adminKeyAuth(admHandler.CreateRoutingRule))
 	mux.HandleFunc("PUT /api/admin/rules/{model}", adminKeyAuth(admHandler.UpdateRoutingRule))

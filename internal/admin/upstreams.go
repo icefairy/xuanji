@@ -50,6 +50,9 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 					ModelMapping:    u.ModelMapping,
 					RequestOverride: u.RequestOverride,
 					Timeout:         u.Timeout,
+
+					BalanceSupported: isDeepSeekBalanceUpstream(u.BaseURL),
+					Balance:          h.loadBalanceCache(u.Name),
 				})
 			}
 			writeJSON(w, resp)
@@ -81,6 +84,9 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 			Models:          up.Models,
 			ModelCount:      len(up.Models),
 			ModelMapping:    string(mm),
+
+			BalanceSupported: isDeepSeekBalanceUpstream(up.BaseURL),
+			Balance:          h.loadBalanceCache(up.Name),
 		})
 	}
 	writeJSON(w, resp)

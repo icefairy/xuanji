@@ -1152,6 +1152,7 @@
               <th>状态</th>
               <th>权重</th>
               <th>延迟(ms)</th>
+              <th>余额</th>
               <th>模型数</th>
               <th>操作</th>
             </tr>
@@ -1221,6 +1222,17 @@
                 />
               </td>
               <td>{{ u.latency_ms ? fmtNum(u.latency_ms, 0) : '-' }}</td>
+              <td style="font-size: 12px; white-space: nowrap">
+                <span
+                  v-if="u.balance && u.balance.ok"
+                  :title="balanceTitle(u.balance)"
+                  :style="{color: u.balance.available === false ? '#a03a30' : '#2f6b46'}"
+                  >{{ u.balance.currency === 'USD' ? '$' : '¥' }}{{ u.balance.total }}</span
+                >
+                <span v-else-if="u.balance && u.balance.error" class="badge badge-red" :title="u.balance.error">失败</span>
+                <span v-else-if="u.balance_supported" style="color: #a39a8e">未查询</span>
+                <span v-else style="color: #c9c2b6">-</span>
+              </td>
               <td>{{ u.model_count }}</td>
               <td class="ops">
                 <button class="btn" @click="toggleUpstream(u)">
@@ -1229,6 +1241,12 @@
                 <button class="btn" @click="editUpstream(u)">编辑</button>
                 <button class="btn" @click="cloneUpstream(u)">克隆</button>
                 <button class="btn" @click="testUpstream(u)">测试</button>
+                <button
+                  v-if="u.balance_supported"
+                  class="btn"
+                  :disabled="balanceLoading[u.name]"
+                  @click="fetchBalance(u)"
+                >{{ balanceLoading[u.name] ? '查询中…' : '查余额' }}</button>
                 <button class="btn btn-danger" @click="delUpstream(u)">
                   删除
                 </button>
@@ -4641,6 +4659,8 @@
             upstreams: [],
             // 上游管理：勾选批量删除的选中项（上游名列表）
             selectedUpstreams: [],
+            // 余额查询进行中的上游名（按名字索引，按钮显示「查询中…」）
+            balanceLoading: {},
             rules: [],
             // 厂商账号（CodeBuddy / Qoder 等账号池型上游）
             vendorAccounts: [],
@@ -8058,6 +8078,42 @@ curl -sS "$BASE/v1/messages" \\
                   alert("克隆成功");
                   self.switchTab("upstreams");
                 });
+            },
+            // 查余额（仅 DeepSeek 官方端点）：直连上游 GET /user/balance，
+            // 结果同时写回列表行与后端缓存（config 表 upstream.<name>.balance，24h 有效）。
+            fetchBalance: function (row) {
+              var self = this;
+              if (!row || !row.name) return;
+              self.balanceLoading = Object.assign({}, self.balanceLoading, { [row.name]: true });
+              self
+                .api("/admin/upstreams/" + encodeURIComponent(row.name) + "/balance")
+                .then(function (r) {
+                  var b = (r.data && r.data.balance) || null;
+                  if (b) row.balance = b;
+                  if (b && !b.ok && b.error) alert("查询失败：" + b.error);
+                })
+                .catch(function () {
+                  // api() 已统一 alert 错误信息，这里只清理按钮状态
+                })
+                .finally(function () {
+                  var next = Object.assign({}, self.balanceLoading);
+                  delete next[row.name];
+                  self.balanceLoading = next;
+                });
+            },
+            // 余额单元格的悬停提示：赠金/充值构成 + 查询时间
+            balanceTitle: function (b) {
+              if (!b) return "";
+              var parts = [];
+              if (b.granted) parts.push("赠金 " + b.granted);
+              if (b.topped_up) parts.push("充值 " + b.topped_up);
+              var t = b.checked_at ? new Date(b.checked_at * 1000).toLocaleString() : "";
+              var avail = b.available === false ? "（账户余额不足，无法调用 API）" : "";
+              return (
+                "总余额 " + (b.total || "-") + (b.currency ? " " + b.currency : "") +
+                (parts.length ? "\n" + parts.join("，") : "") +
+                (t ? "\n查询时间 " + t : "") + avail
+              );
             },
             testUpstream: function (row) {
               this.testRow = row;

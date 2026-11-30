@@ -167,21 +167,21 @@ type upstreamResponse struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 	// Kind 能力类型：chat|emb|rerank|tts|asr|image（空=chat）。健康检查按此选探测端点。
-	Kind            string   `json:"kind"`
-	BaseURL         string   `json:"base_url"`
-	APIKey          string   `json:"api_key"`
-	Tier            string   `json:"tier"`
-	Priority        int      `json:"priority"`
-	Weight          int      `json:"weight"`
-	Enabled         bool     `json:"enabled"`           // 1=启用 0=禁用（禁用的不参与转发）
-	BillingExempt   bool     `json:"billing_exempt"`    // true=不参与计费（统计费用记 0，路由不受影响）
-	Arrears         bool     `json:"arrears"`           // true=欠费标记中（停路由停健康检查，测试通过后自动清除）
-	PerModelBilling bool     `json:"per_model_billing"` // true=模型独立计费（欠费按(上游,模型)粒度标记，仅跳该模型）
+	Kind            string `json:"kind"`
+	BaseURL         string `json:"base_url"`
+	APIKey          string `json:"api_key"`
+	Tier            string `json:"tier"`
+	Priority        int    `json:"priority"`
+	Weight          int    `json:"weight"`
+	Enabled         bool   `json:"enabled"`           // 1=启用 0=禁用（禁用的不参与转发）
+	BillingExempt   bool   `json:"billing_exempt"`    // true=不参与计费（统计费用记 0，路由不受影响）
+	Arrears         bool   `json:"arrears"`           // true=欠费标记中（停路由停健康检查，测试通过后自动清除）
+	PerModelBilling bool   `json:"per_model_billing"` // true=模型独立计费（欠费按(上游,模型)粒度标记，仅跳该模型）
 	// Vendor 厂商账号池标识（codebuddy/cline/qoder），VendorEndpoint 厂商后端地址。
 	// 存 config 表键 upstream.<name>.vendor[_endpoint]（upstreams 表无此列）。
-	Vendor         string `json:"vendor"`
-	VendorEndpoint string `json:"vendor_endpoint"`
-	FastFail        bool     `json:"fast_fail"`         // 快速失败黑名单中（后台探测可自动恢复）
+	Vendor          string   `json:"vendor"`
+	VendorEndpoint  string   `json:"vendor_endpoint"`
+	FastFail        bool     `json:"fast_fail"` // 快速失败黑名单中（后台探测可自动恢复）
 	State           string   `json:"state"`
 	LatencyMS       int64    `json:"latency_ms"`
 	Models          []string `json:"models"`
@@ -191,6 +191,11 @@ type upstreamResponse struct {
 	// Timeout 请求超时（秒，0=跟随全局 retry.upstream_timeout）。GET 必须回传，
 	// 否则前端编辑表单回显 0，提交时 parseInt||0 会把已配置值误清零（2026-09-10 实测）。
 	Timeout int `json:"timeout"`
+	// BalanceSupported 该上游地址是否支持余额查询（仅 DeepSeek 官方 api.deepseek.com）。
+	// 前端据此决定「查余额」按钮是否显示，而不是靠名字/类型猜。
+	BalanceSupported bool `json:"balance_supported"`
+	// Balance 最近一次查询到的余额（config 表缓存，24 小时内有效）；nil=从未查询。
+	Balance *upstreamBalance `json:"balance,omitempty"`
 }
 
 // fastFailState 返回上游是否处于快速失败黑名单（渠道级判断，不区分模型）。
