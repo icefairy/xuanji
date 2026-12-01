@@ -7,6 +7,15 @@ cd "$(dirname "$0")"
 
 PORT="${1:-3001}"
 
+# 本地固定跑 restore-codebuddy 分支（codebuddy 厂商账号池私有分支），
+# 无论当前 checkout 在哪，编译前都强制切回，避免误用 main 的无池二进制。
+BRANCH="restore-codebuddy"
+CUR="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$CUR" != "$BRANCH" ]; then
+  echo "==> 当前分支 $CUR，切回固定分支 $BRANCH"
+  git checkout "$BRANCH"
+fi
+
 DATE="$(date +%Y-%m-%d)"
 echo "==> 编译（buildDate=$DATE）"
 go build -ldflags "-X main.buildDate=$DATE" -o /tmp/xuanji-deploy ./cmd/server
