@@ -28,28 +28,29 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 			for _, u := range rows {
 				models := parseStringSlice(u.Models)
 				resp = append(resp, upstreamResponse{
-					Name:            u.Name,
-					Type:            u.Type,
-					Kind:            u.Kind,
-					BaseURL:         u.BaseURL,
-					APIKey:          u.APIKey,
-					Tier:            u.Tier,
-					Priority:        u.Priority,
-					Weight:          u.Weight,
-					Enabled:         u.Enabled == 1,
-					BillingExempt:   u.BillingExempt == 1,
-					Arrears:         u.Arrears == 1,
-					PerModelBilling: h.configBool("upstream." + u.Name + ".per_model_billing"),
-					Vendor:          h.configString("upstream." + u.Name + ".vendor"),
-					VendorEndpoint:  h.configString("upstream." + u.Name + ".vendor_endpoint"),
-					FastFail:        h.fastFailState(u.Name),
-					State:           string(h.hc.Status(u.Name)),
-					LatencyMS:       h.hc.Latency(u.Name).Milliseconds(),
-					Models:          models,
-					ModelCount:      len(models),
-					ModelMapping:    u.ModelMapping,
-					RequestOverride: u.RequestOverride,
-					Timeout:         u.Timeout,
+					Name:                u.Name,
+					Type:                u.Type,
+					Kind:                u.Kind,
+					BaseURL:             u.BaseURL,
+					APIKey:              u.APIKey,
+					Tier:                u.Tier,
+					Priority:            u.Priority,
+					Weight:              u.Weight,
+					Enabled:             u.Enabled == 1,
+					BillingExempt:       u.BillingExempt == 1,
+					Arrears:             u.Arrears == 1,
+					PerModelBilling:     h.configBool("upstream." + u.Name + ".per_model_billing"),
+					ReasoningEffortOnly: h.configBool("upstream." + u.Name + ".reasoning_effort_only"),
+					Vendor:              h.configString("upstream." + u.Name + ".vendor"),
+					VendorEndpoint:      h.configString("upstream." + u.Name + ".vendor_endpoint"),
+					FastFail:            h.fastFailState(u.Name),
+					State:               string(h.hc.Status(u.Name)),
+					LatencyMS:           h.hc.Latency(u.Name).Milliseconds(),
+					Models:              models,
+					ModelCount:          len(models),
+					ModelMapping:        u.ModelMapping,
+					RequestOverride:     u.RequestOverride,
+					Timeout:             u.Timeout,
 
 					BalanceSupported: isDeepSeekBalanceUpstream(u.BaseURL),
 					Balance:          h.loadBalanceCache(u.Name),
@@ -64,26 +65,27 @@ func (h *Handler) Upstreams(w http.ResponseWriter, _ *http.Request) {
 	for _, up := range h.cfg.Upstreams {
 		mm, _ := json.Marshal(up.ModelMapping)
 		resp = append(resp, upstreamResponse{
-			Name:            up.Name,
-			Type:            up.Type,
-			Kind:            up.Kind,
-			BaseURL:         up.BaseURL,
-			APIKey:          up.APIKey,
-			Tier:            up.Tier,
-			Priority:        up.Priority,
-			Weight:          up.Weight,
-			Enabled:         up.Enabled,
-			BillingExempt:   false,
-			Arrears:         false,
-			PerModelBilling: up.PerModelBilling,
-			Vendor:          up.Vendor,
-			VendorEndpoint:  up.VendorEndpoint,
-			FastFail:        h.fastFailState(up.Name),
-			State:           string(h.hc.Status(up.Name)),
-			LatencyMS:       h.hc.Latency(up.Name).Milliseconds(),
-			Models:          up.Models,
-			ModelCount:      len(up.Models),
-			ModelMapping:    string(mm),
+			Name:                up.Name,
+			Type:                up.Type,
+			Kind:                up.Kind,
+			BaseURL:             up.BaseURL,
+			APIKey:              up.APIKey,
+			Tier:                up.Tier,
+			Priority:            up.Priority,
+			Weight:              up.Weight,
+			Enabled:             up.Enabled,
+			BillingExempt:       false,
+			Arrears:             false,
+			PerModelBilling:     up.PerModelBilling,
+			ReasoningEffortOnly: up.ReasoningEffortOnly,
+			Vendor:              up.Vendor,
+			VendorEndpoint:      up.VendorEndpoint,
+			FastFail:            h.fastFailState(up.Name),
+			State:               string(h.hc.Status(up.Name)),
+			LatencyMS:           h.hc.Latency(up.Name).Milliseconds(),
+			Models:              up.Models,
+			ModelCount:          len(up.Models),
+			ModelMapping:        string(mm),
 
 			BalanceSupported: isDeepSeekBalanceUpstream(up.BaseURL),
 			Balance:          h.loadBalanceCache(up.Name),
@@ -368,6 +370,22 @@ func (h *Handler) UpdateUpstream(w http.ResponseWriter, r *http.Request) {
 				val = "1"
 			}
 			_ = h.store.SetConfig("upstream."+name+".per_model_billing", val)
+		}
+		// reasoning_effort_only：上游只认标准 reasoning_effort、不认 thinking 等方言字段
+		// （AMD Radeon 等严格校验端点）。存 config 表键，显式传入才改。
+		if v, ok := raw["reasoning_effort_only"]; ok && h.store != nil {
+			var bb bool
+			if err := json.Unmarshal(v, &bb); err != nil {
+				var n int
+				if err2 := json.Unmarshal(v, &n); err2 == nil {
+					bb = n != 0
+				}
+			}
+			val := "0"
+			if bb {
+				val = "1"
+			}
+			_ = h.store.SetConfig("upstream."+name+".reasoning_effort_only", val)
 		}
 	}
 	// model_mapping 必须是合法 JSON 对象才能落库（拒绝必须早于 UPDATE，否则会把 DB 中

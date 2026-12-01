@@ -299,6 +299,13 @@ type Upstream struct {
 	// 路由仅跳过该上游的该模型；false 时欠费记整个上游（默认）。
 	// 存储用 config 表键 upstream.<name>.per_model_billing。
 	PerModelBilling bool `yaml:"per_model_billing"`
+	// ReasoningEffortOnly true=该上游只认 OpenAI 标准 reasoning_effort，**不认 thinking /
+	// enable_thinking / output_config.effort 等方言字段**（实测：AMD Radeon
+	// developer.amd.com.cn 对所有模型回 400 `"thinking" is not supported ... Use
+	// "reasoning_effort"`）。开启后思考归一化只做档位收敛，绝不注入其它字段，
+	// 并剥离客户端自带的 thinking 字段。
+	// 存储用 config 表键 upstream.<name>.reasoning_effort_only。
+	ReasoningEffortOnly bool `yaml:"reasoning_effort_only"`
 	// Vendor 厂商账号标识（type=codebuddy 等账号池类型上游必填）：
 	// 转发时从 vendor_accounts 表按该标识取账号池，选号/刷新令牌/换号重试。
 	// 存储用 config 表键 upstream.<name>.vendor。
@@ -866,6 +873,11 @@ func LoadFromDB(s *store.Store) (*Config, error) {
 		// 每上游 per_model_billing 开关：config 表键 upstream.<name>.per_model_billing
 		if v, ok := all["upstream."+u.Name+".per_model_billing"]; ok {
 			up.PerModelBilling = strings.TrimSpace(v) == "true" || strings.TrimSpace(v) == "1"
+		}
+		// 每上游 reasoning_effort_only 开关：上游只认标准 reasoning_effort，
+		// 不接受 thinking 等方言字段（AMD Radeon 实测 400）。
+		if v, ok := all["upstream."+u.Name+".reasoning_effort_only"]; ok {
+			up.ReasoningEffortOnly = strings.TrimSpace(v) == "true" || strings.TrimSpace(v) == "1"
 		}
 		// 每上游厂商账号标识（type=codebuddy 等账号池类型上游用）：
 		// config 表键 upstream.<name>.vendor，指向 vendor_accounts.vendor。

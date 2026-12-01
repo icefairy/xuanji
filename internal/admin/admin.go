@@ -177,6 +177,8 @@ type upstreamResponse struct {
 	BillingExempt   bool   `json:"billing_exempt"`    // true=不参与计费（统计费用记 0，路由不受影响）
 	Arrears         bool   `json:"arrears"`           // true=欠费标记中（停路由停健康检查，测试通过后自动清除）
 	PerModelBilling bool   `json:"per_model_billing"` // true=模型独立计费（欠费按(上游,模型)粒度标记，仅跳该模型）
+	// ReasoningEffortOnly true=上游只认标准 reasoning_effort，不接受 thinking 等方言字段
+	ReasoningEffortOnly bool `json:"reasoning_effort_only"`
 	// Vendor 厂商账号池标识（codebuddy/cline/qoder），VendorEndpoint 厂商后端地址。
 	// 存 config 表键 upstream.<name>.vendor[_endpoint]（upstreams 表无此列）。
 	Vendor          string   `json:"vendor"`
@@ -521,18 +523,19 @@ func (h *Handler) upstreamByName(name string) *config.Upstream {
 				u := &rows[i]
 				if u.Name == name {
 					return &config.Upstream{
-						Name:            u.Name,
-						Type:            u.Type,
-						BaseURL:         u.BaseURL,
-						APIKey:          u.APIKey,
-						Tier:            u.Tier,
-						Priority:        u.Priority,
-						Weight:          u.Weight,
-						Models:          parseStringSlice(u.Models),
-						ModelMapping:    parseStringMap(u.ModelMapping),
-						Timeout:         u.Timeout,
-						Arrears:         u.Arrears == 1,
-						PerModelBilling: h.configBool("upstream." + u.Name + ".per_model_billing"),
+						Name:                u.Name,
+						Type:                u.Type,
+						BaseURL:             u.BaseURL,
+						APIKey:              u.APIKey,
+						Tier:                u.Tier,
+						Priority:            u.Priority,
+						Weight:              u.Weight,
+						Models:              parseStringSlice(u.Models),
+						ModelMapping:        parseStringMap(u.ModelMapping),
+						Timeout:             u.Timeout,
+						Arrears:             u.Arrears == 1,
+						PerModelBilling:     h.configBool("upstream." + u.Name + ".per_model_billing"),
+						ReasoningEffortOnly: h.configBool("upstream." + u.Name + ".reasoning_effort_only"),
 						// Vendor 与 per_model_billing 一样存在 config 表而非 upstreams 表；
 						// 不回填会让 UsesVendorPool() 恒为 false，导致账号池上游被当成普通上游
 						// 走 APIKey 直连（2026-09-17：测试上游恒 401 的根因）。

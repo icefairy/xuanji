@@ -1460,7 +1460,13 @@ func (h *Handler) forwardOnce(w http.ResponseWriter, r *http.Request, body []byt
 		}
 		// 思考深度归一化：客户端标准 reasoning_effort → 目标模型实际思考参数
 		// （DeepSeek 透传/适配档位、商汤转 output_config.effort、Kimi/GLM 转 thinking.type 等）
-		if nb, changed := normalizeThinkingEffort(reqBody, upstreamModel); changed {
+		// 例外：只认标准 reasoning_effort 的上游（AMD Radeon 等）不能注入任何方言字段，
+		// 走 applyEffortOnlyThinking 只做剥离与档位收敛（两者互斥，避免二次转换）。
+		if up.ReasoningEffortOnly {
+			if nb, changed := applyEffortOnlyThinking(reqBody); changed {
+				reqBody = nb
+			}
+		} else if nb, changed := normalizeThinkingEffort(reqBody, upstreamModel); changed {
 			reqBody = nb
 		}
 		// image_url 拍平：OpenAI 标准嵌套对象 {image_url:{url}} → 上游认识的平铺字符串。

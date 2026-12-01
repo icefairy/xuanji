@@ -4039,6 +4039,24 @@
             </label>
           </div>
           <div class="form-group">
+            <label
+              style="
+                display: flex;
+                align-items: flex-start;
+                gap: 8px;
+                font-weight: normal;
+                cursor: pointer;
+              "
+            >
+              <input
+                type="checkbox"
+                v-model="editForm.reasoning_effort_only"
+                style="cursor: pointer; margin-top: 3px"
+              />
+              只认标准 reasoning_effort（不勾选时不剥离 thinking；勾选后转发前剥离 thinking / enable_thinking 等方言字段。适用于收到即回 400 &quot;thinking&quot; is not supported 的上游，如 AMD Radeon）
+            </label>
+          </div>
+          <div class="form-group">
             <label>模型列表（逗号分隔，如 glm4:9b, qwen2.5:7b）</label
             ><input v-model="editForm.models" />
           </div>
@@ -4597,6 +4615,7 @@
   "deepseek-v4.1-flash": { score: 135, total: 138, effort: "low" },
   "glm-5.3-flash": { score: 135, total: 138, effort: "low" },
   "hy4free": { score: 135, total: 138, effort: "minimal" },
+  "qwen3.8-flash-next": { score: 135, total: 138, effort: "medium" },
   "agnes-3.0-flash": { score: 134, total: 138, effort: "low" },
   "hy4-flash": { score: 134, total: 138, effort: "medium" },
   "minimax-m3.1-flash": { score: 134, total: 138, effort: "high" },
@@ -4610,6 +4629,7 @@
   "dsflash": { score: 131, total: 138, effort: "max" },
   "flash": { score: 131, total: 138, effort: "low" },
   "mimo-v2.5": { score: 131, total: 138, effort: "high" },
+  "minicpm-v-4.7-35b-a3b": { score: 131, total: 138, effort: "none" },
   "spark-x2.6": { score: 131, total: 138, effort: "max" },
   "u2-flash": { score: 131, total: 138, effort: "high" },
   "agnes-2.5-flash": { score: 130, total: 138, effort: "high" },
@@ -5111,6 +5131,7 @@ curl -sS "$BASE/v1/messages" \\
             editForm: {
               billing_exempt: false,
               per_model_billing: false,
+              reasoning_effort_only: false,
               request_override: "",
             },
             fetchingModels: false,
@@ -7857,6 +7878,8 @@ curl -sS "$BASE/v1/messages" \\
               //（config 表键 upstream.<name>.per_model_billing，后端读取后随 upstreamResponse 返回）
               this.editForm.per_model_billing =
                 !!this.editForm.per_model_billing;
+              this.editForm.reasoning_effort_only =
+                !!this.editForm.reasoning_effort_only;
               // models 统一成逗号分隔字符串（兼容数组与历史 JSON 字符串两种来源）
               if (Array.isArray(this.editForm.models)) {
                 this.editForm.models = this.editForm.models.join(", ");
@@ -7900,6 +7923,7 @@ curl -sS "$BASE/v1/messages" \\
                     // 注意必须发布尔而非 0/1：后端 raw["per_model_billing"] 用 json.Unmarshal 到 bool，
                     // 数字会解析失败导致开关静默不生效
                     per_model_billing: !!f.per_model_billing,
+                    reasoning_effort_only: !!f.reasoning_effort_only,
                   },
                 })
                 .then(function () {

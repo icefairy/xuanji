@@ -31,6 +31,7 @@
 package proxy
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -401,4 +402,54 @@ func matchEffortPattern(pattern, model string) bool {
 		pi++
 	}
 	return pi == len(pattern)
+}
+
+// dialectThinkingFields 是各模型族/换皮上游可能认识的「非 OpenAI 标准」思考字段。
+// 只认 reasoning_effort 的上游收到其中任何一个都会 400，需要整体剥离。
+var dialectThinkingFields = []string{"thinking", "enable_thinking", "thinking_budget", "output_config"}
+
+// applyEffortOnlyThinking 处理「只认 OpenAI 标准 reasoning_effort」的上游
+// （实测 AMD Radeon developer.amd.com.cn：任何 thinking / enable_thinking 字段都回
+// 400 `"thinking" is not supported on /v1/chat/completions and was not applied.
+// Use "reasoning_effort" (or "reasoning.effort") to control thinking.`）。
+//
+// 行为：
+//  1. 剥离全部方言思考字段（thinking / enable_thinking / thinking_budget / output_config），
+//     其中 thinking.type=disabled 的「关思考」意图还原为 reasoning_effort=none；
+//  2. 档位只做枚举收敛：off→none；其余（none/minimal/low/medium/high/xhigh/max）原样透传
+//     （该上游实测枚举就是 OpenAI 全档，含 xhigh/max，无需降档）；
+//  3. 没有 reasoning_effort 也没有 thinking 时零改动。
+//
+// 与 normalizeThinkingEffort 互斥：由 proxy 层按上游开关二选一调用，
+// 避免「按模型名猜族」的注入破坏这类严格校验上游。
+func applyEffortOnlyThinking(body []byte) ([]byte, bool) {
+	nb := body
+	changed := false
+	// 先读关闭意图：thinking.type=disabled（或其布尔形态 false）等价于 reasoning_effort=none
+	for _, f := range dialectThinkingFields {
+		if !gjson.GetBytes(nb, f).Exists() {
+			continue
+		}
+		if f == "thinking" {
+			if t := gjson.GetBytes(nb, "thinking.type").String(); t == "disabled" {
+				if _, has := gjson.GetBytes(nb, "reasoning_effort").Value().(string); !has {
+					if out, err := sjson.SetBytes(nb, "reasoning_effort", "none"); err == nil {
+						nb = out
+					}
+				}
+			}
+		}
+		if out, err := sjson.DeleteBytes(nb, f); err == nil && !bytes.Equal(out, nb) {
+			nb = out
+			changed = true
+		}
+	}
+	// off 不是该上游合法枚举（实测 invalid_enum_value），收敛为 none
+	if v := gjson.GetBytes(nb, "reasoning_effort"); v.Exists() && strings.EqualFold(v.String(), "off") {
+		if out, err := sjson.SetBytes(nb, "reasoning_effort", "none"); err == nil {
+			nb = out
+			changed = true
+		}
+	}
+	return nb, changed
 }
