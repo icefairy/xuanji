@@ -18,7 +18,7 @@ import (
 
 // ---- 头部集合 ----
 
-// TestPiHeadersShape 验证指纹头部顺序常量符合 pi 0.85.1 实测形态。
+// TestPiHeadersShape 验证指纹头部顺序常量符合 pi 实测形态（跨版本稳定）。
 func TestPiHeadersShape(t *testing.T) {
 	want := []string{
 		"host", "connection", "Accept",
@@ -58,8 +58,8 @@ func TestPiDefaultHeadersValues(t *testing.T) {
 			t.Errorf("piheaders.Default[%q] = %q, 期望 %q", k, got, want)
 		}
 	}
-	if piheaders.UserAgent != "pi/0.85.1 (linux; node/v22.22.1; x64)" {
-		t.Errorf("UserAgent = %q, 期望 pi 0.85.1 实测值", piheaders.UserAgent)
+	if piheaders.UserAgent != "pi/1.5.2 (linux; node/v22.22.1; x64)" {
+		t.Errorf("UserAgent = %q, 期望 pi 1.5.2 形态", piheaders.UserAgent)
 	}
 	if DefaultUpstreamUserAgent != piheaders.UserAgent {
 		t.Error("DefaultUpstreamUserAgent 应与 piheaders.UserAgent 一致")

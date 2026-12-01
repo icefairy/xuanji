@@ -41,8 +41,8 @@ import (
 // 作用仅为「降低显眼度」，不是「隐形」。
 
 // DefaultUpstreamUserAgent 是转发时默认的 User-Agent。
-// 取值为 pi 0.85.1 的真实 UA（与 pi 发行包 getPiUserAgent 模板一致，且与璇玑
-// 请求日志中真实 pi 客户端的记录逐字相符）。
+// 取值为 pi agent 的真实 UA 形态（与 pi 发行包 getPiUserAgent 模板一致），
+// 版本部分对齐当前线上 pi 1.5.2；可在系统设置「转发 User-Agent」覆盖。
 const DefaultUpstreamUserAgent = piheaders.UserAgent
 
 var upstreamUserAgent atomic.Value // string；空 = 不设置（用 Go 默认 Go-http-client/1.1）

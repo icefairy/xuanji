@@ -3403,7 +3403,7 @@
           />
           <button class="btn btn-primary" @click="saveUserAgent">保存</button>
           <span style="color: #6f6860; font-size: 12px"
-            >上游看到的客户端标识，默认 = pi agent（pi/0.84.1 …）。可选 Hermes
+            >上游看到的客户端标识，默认 = pi agent（pi/1.5.2 …）。可选 Hermes
             agent（hermes-cli/0.20.2）、opencode
             （opencode/latest/1.18.21/cli，sst/opencode 官方 UA 格式
             opencode/&lt;渠道&gt;/&lt;版本&gt;/&lt;客户端&gt;）或自定义。避免上游把默认
@@ -4597,7 +4597,9 @@
       function initApp() {
         var token = localStorage.getItem("xuanji_jwt") || "";
         // 转发 User-Agent 预设（系统设置页）——与后端 config 包内置默认一致
-        var PI_UA = "pi/0.84.1 (linux; node/v22.22.1; x64)";
+        // 与后端 config.DefaultUpstreamUserAgent（internal/config/piheaders）保持一致。
+        // 版本号跟随当前线上 pi（2026-12-01 起 1.5.2），升级 pi 后两边一起改。
+        var PI_UA = "pi/1.5.2 (linux; node/v22.22.1; x64)";
         var HERMES_UA = "hermes-cli/0.20.2";
         // opencode（sst/opencode v1.18.21）核心 UA：opencode/<channel>/<version>/<client>
         var OPENCODE_UA = "opencode/latest/1.18.21/cli";

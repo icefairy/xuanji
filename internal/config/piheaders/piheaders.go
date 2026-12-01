@@ -3,14 +3,13 @@
 // 用途：璇玑网关转发到上游时，把出站请求头伪装成 pi agent 的形态，
 // 避免被上游按「Go 聚合网关」特征（one-api / new-api 均为 Go 实现）识别。
 //
-// 数据来源（实测，2026-09-16）：用本地 mock 上游抓取真实 pi 0.85.1 的
-// 出站请求头集合与顺序，逐字段记录。pi 自身的 UA 模板见其发行包
-// dist/utils/pi-user-agent.js：
+// 数据来源（实测，2026-09-16）：用本地 mock 上游抓取真实 pi 的出站请求头集合与
+// 顺序，逐字段记录。pi 自身的 UA 模板见其发行包 dist/utils/pi-user-agent.js：
 //
 //	pi/${version} (${platform}; ${runtime}; ${arch})   runtime = node/${process.version}
 //
-// 与之对应的真实观测值为 "pi/0.85.1 (linux; node/v22.22.1; x64)"（与璇玑请求日志中
-// 真实 pi 客户端记录一致）。
+// 头部集合与顺序不随小版本变化；版本号部分跟随当前线上的 pi 版本（2026-12-01 起
+// 对齐 pi 1.5.2），可在系统设置「转发 User-Agent」里改成别的值。
 //
 // 局限（务必知悉）：只对齐「请求头」。请求体（系统提示词、工具定义、体积与用量形态）
 // 不在范围内，也无法用头部掩盖。作用是「降低显眼度」，不是「隐形」。
@@ -18,7 +17,7 @@ package piheaders
 
 import "strings"
 
-// Order 是 pi 0.85.1 发往上游的头部顺序（逐字段实测）。
+// Order 是 pi 发往上游的头部顺序（逐字段实测，跨版本稳定）。
 //
 // 其中的 host / connection / content-length 由 Go 的 net/http 自行管理
 // （Host 与 User-Agent 特殊处理，Content-Length 由 body 推导），
@@ -66,7 +65,7 @@ var Default = map[string]string{
 
 // UserAgent 是 pi 的真实 User-Agent 形态（固定值）。
 // 与 pi 发行包的 getPiUserAgent 模板一致：pi/<version> (<platform>; node/<nodeVer>; <arch>)
-const UserAgent = "pi/0.85.1 (linux; node/v22.22.1; x64)"
+const UserAgent = "pi/1.5.2 (linux; node/v22.22.1; x64)"
 
 // AcceptEncoding 是 pi 实际发送的值；仅在开启 gzip 透明解压时使用。
 const AcceptEncoding = "gzip, deflate"
