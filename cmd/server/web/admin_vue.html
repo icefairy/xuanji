@@ -8788,6 +8788,10 @@ curl -sS "$BASE/v1/messages" \\
                   push(r.model);
                 }
               });
+              // 按模型名称排序（对话调试下拉）
+              out.sort(function (a, b) {
+                return String(a).localeCompare(String(b));
+              });
               return out;
             },
             logTotalPage: function () {
