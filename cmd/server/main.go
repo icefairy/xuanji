@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -16,8 +17,10 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -67,6 +70,48 @@ func webVueFileSystem() http.FileSystem {
 		return http.FS(embeddedWeb)
 	}
 	return http.FS(sub)
+}
+
+// cachedFileServer 给静态资源补 ETag 与 Cache-Control。
+//
+// 背景：go:embed 的 ModTime 是零值，http.FileServer 不会生成 Last-Modified/ETag，
+// 浏览器拿不到任何验证器，只能每次全量下载（典型症状：/web/echarts.min.js
+// 1MB 每次都重新拉）。这里按内容算稳定 ETag（懒加载后缓存），带 If-None-Match
+// 条件请求时返回 304，配合 max-age 让浏览器直接用本地缓存。
+func cachedFileServer(next http.Handler, fsys http.FileSystem, maxAge int) http.Handler {
+	var mu sync.RWMutex
+	etags := make(map[string]string)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := path.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		if name == "." || name == "/" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		mu.RLock()
+		etag := etags[name]
+		mu.RUnlock()
+		if etag == "" {
+			if f, err := fsys.Open(name); err == nil {
+				if data, rerr := io.ReadAll(f); rerr == nil {
+					sum := sha256.Sum256(data)
+					etag = `"` + hex.EncodeToString(sum[:8]) + `"`
+					mu.Lock()
+					etags[name] = etag
+					mu.Unlock()
+				}
+				_ = f.Close()
+			}
+		}
+		if etag != "" {
+			w.Header().Set("ETag", etag)
+			w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(maxAge))
+			if match := r.Header.Get("If-None-Match"); match == etag {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // writeJSONError 以 JSON 格式写错误响应。
@@ -654,8 +699,9 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 	// 管理界面（Vue 页面，/admin/* 留给 JSON API）
 	// 静态资源从 webFileSystem 读取：磁盘 web/ 目录优先（开发），否则用 go:embed 嵌入资源（单二进制/Docker）。
 	webFS := webFileSystem()
-	mux.Handle("GET /vue/", http.StripPrefix("/vue/", http.FileServer(webVueFileSystem())))
-	mux.Handle("GET /web/", http.StripPrefix("/web/", http.FileServer(webFS)))
+	webVueFS := webVueFileSystem()
+	mux.Handle("GET /vue/", http.StripPrefix("/vue/", cachedFileServer(http.FileServer(webVueFS), webVueFS, 3600)))
+	mux.Handle("GET /web/", http.StripPrefix("/web/", cachedFileServer(http.FileServer(webFS), webFS, 3600)))
 	// 站点图标（从嵌入的 web/ 提供，浏览器请求 /favicon.ico 与 /favicon.svg）
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
@@ -704,6 +750,16 @@ func buildServeMux(cfg *config.Config, rt *router.Router, hc *health.Checker, re
 			return reloadConfig(storeInst, rec)
 		})
 	}
+	// 手动改 weight 时重置该上游的自适应惩罚（内存 + DB），
+	// 否则新 weight 会继续乘旧 factor，表现为「改了不生效」。
+	admHandler.SetAdaptiveReset(func(upstream string) {
+		state.mu.RLock()
+		ac := state.adaptive
+		state.mu.RUnlock()
+		if ac != nil {
+			ac.ResetUpstream(upstream)
+		}
+	})
 	adminAuth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			// 管理端统一走 JWT（用户名密码登录），不再用 API Key

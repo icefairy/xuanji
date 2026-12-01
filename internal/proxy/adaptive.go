@@ -781,6 +781,28 @@ func (a *AdaptiveCache) recoverEntry(e adaptiveEntry, now time.Time) {
 		"factor", 1.0, "rate", percent(e.rate), "n", e.samples, "at", formatAdaptiveTime(now))
 }
 
+// ResetUpstream 清除某上游全部模型的自适应惩罚（内存 + DB）。
+// 管理端手动改 weight 时调用：新 weight 不再乘旧 factor，自适应从 1.0 重新学习。
+func (a *AdaptiveCache) ResetUpstream(upstream string) {
+	if a == nil {
+		return
+	}
+	prefix := upstream + "\x00"
+	a.mu.Lock()
+	for k := range a.entries {
+		if strings.HasPrefix(k, prefix) {
+			delete(a.entries, k)
+		}
+	}
+	a.mu.Unlock()
+	if a.store != nil {
+		if err := a.store.DeleteAdaptiveWeightsForUpstream(upstream); err != nil {
+			a.log.Warn("adaptive: reset upstream failed", "upstream", upstream, "error", err)
+		}
+	}
+	a.log.Info("adaptive: reset upstream", "upstream", upstream)
+}
+
 // setFactor 只改系数（试探提升用），保留 probeAt/backoff 等状态。
 func (a *AdaptiveCache) setFactor(e adaptiveEntry, factor float64, now time.Time) {
 	e.factor = factor

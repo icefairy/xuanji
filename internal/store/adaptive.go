@@ -107,6 +107,13 @@ func (s *Store) DeleteAdaptiveWeight(upstream, model string) error {
 	return err
 }
 
+// DeleteAdaptiveWeightsForUpstream 删除某上游全部模型的惩罚状态。
+// 管理端手动改 weight 时调用：让手动值立即生效，自适应从 1.0 重新学习。
+func (s *Store) DeleteAdaptiveWeightsForUpstream(upstream string) error {
+	_, err := s.db.Exec(`DELETE FROM adaptive_weights WHERE upstream = ?`, upstream)
+	return err
+}
+
 // AdaptiveSample 是某 (upstream, model) 在统计窗口内的成功/失败样本数。
 // Total 只统计「成功 + 真失败」两类，客户端错误（400/401/403/404/422/499）已从分母排除。
 type AdaptiveSample struct {

@@ -216,6 +216,7 @@ func validateModelMappingJSON(mm string) error {
 // UpdateUpstream 更新上游（PUT /admin/upstreams/{name}）。
 func (h *Handler) UpdateUpstream(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	weightChanged := false
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeJSON(w, map[string]string{"error": "invalid request: " + err.Error()})
@@ -290,6 +291,10 @@ func (h *Handler) UpdateUpstream(w http.ResponseWriter, r *http.Request) {
 				}
 				if !has("weight") {
 					req.Weight = old.Weight
+				} else if req.Weight != old.Weight {
+					// 手动改权重时清掉该上游的自适应惩罚，否则新 weight 仍乘旧 factor，
+					// 表现为「改了权重不生效」。
+					weightChanged = true
 				}
 				if !has("models") {
 					req.Models = old.Models
@@ -347,6 +352,11 @@ func (h *Handler) UpdateUpstream(w http.ResponseWriter, r *http.Request) {
 	if err := h.store.UpdateUpstream(name, &req); err != nil {
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
+	}
+	// 手动 weight 优先：清掉该上游的自适应状态，让新值立即生效；
+	// 自适应随后从 1.0 按新流量重新学习。
+	if weightChanged && h.adaptiveReset != nil {
+		h.adaptiveReset(name)
 	}
 	if h.reload != nil {
 		h.reload()

@@ -34,6 +34,7 @@ type Handler struct {
 	start  time.Time
 	store  *store.Store         // nil 时 metrics 端点返回空数据
 	reload func() error         // 热重载回调，nil 时不可用
+	adaptiveReset func(string)  // 手动改 weight 后重置该上游自适应惩罚；nil 时不处理
 	ff     *proxy.FastFailCache // 快速失败缓存；nil 时不显示 fast_fail 状态
 	auth   *auth.APIKeys        // 下游 key 鉴权缓存；nil 时无需刷新
 	px     *proxy.Handler       // 完整转发链路（对话调试 /admin/chat 用）；nil 时返回 503
@@ -104,6 +105,9 @@ func (h *Handler) SetStore(s *store.Store) { h.store = s }
 
 // SetReload 设置热重载回调。
 func (h *Handler) SetReload(fn func() error) { h.reload = fn }
+
+// SetAdaptiveReset 注入「手动改 weight 后重置该上游自适应惩罚」的回调。
+func (h *Handler) SetAdaptiveReset(fn func(string)) { h.adaptiveReset = fn }
 
 // SetProxy 注入完整转发链路 handler 与路由探测器（对话调试 /admin/chat 用）。
 // px 为 nil 时 /admin/chat 返回 503；rt 为 nil 时响应不含 upstream/upstream_model。

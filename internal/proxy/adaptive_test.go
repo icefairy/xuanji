@@ -1002,3 +1002,30 @@ func TestAdaptive_ProbeStartPersisted(t *testing.T) {
 		t.Fatalf("probeStart = %s, want %s", got, rows[0].ProbeStart)
 	}
 }
+
+// TestAdaptive_ResetUpstream 手动改 weight 时清掉该上游全部模型的惩罚（内存 + DB）。
+func TestAdaptive_ResetUpstream(t *testing.T) {
+	s, err := store.Open(t.TempDir() + "/xuanji.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer s.Close()
+
+	a := NewAdaptiveCache(&config.Config{}, s, nil)
+	now := time.Now()
+	a.setEntry(adaptiveEntry{upstream: "up1", model: "m1", factor: 0.3}, now)
+	a.setEntry(adaptiveEntry{upstream: "up1", model: "m2", factor: 0.5}, now)
+	a.setEntry(adaptiveEntry{upstream: "up2", model: "m1", factor: 0.4}, now)
+	if rows, _ := s.ListAdaptiveWeights(); len(rows) != 3 {
+		t.Fatalf("db rows before reset = %d, want 3", len(rows))
+	}
+
+	a.ResetUpstream("up1")
+	if got := len(a.Snapshot()); got != 1 {
+		t.Fatalf("memory entries after reset = %d, want 1", got)
+	}
+	rows, _ := s.ListAdaptiveWeights()
+	if len(rows) != 1 || rows[0].Upstream != "up2" {
+		t.Fatalf("db rows after reset = %v, want only up2", rows)
+	}
+}
