@@ -22,7 +22,7 @@ func TestUpstreamUserAgent(t *testing.T) {
 	}
 
 	// 设置后 Apply 写入
-	expected := "pi/1.5.2 (linux; node/v22.22.1; x64)"
+	expected := "pi/1.5.2 (linux; node/v24.21.0; x64)"
 	SetUpstreamUserAgent(expected)
 	req2 := httptest.NewRequest(http.MethodPost, "http://upstream/v1/chat/completions", nil)
 	ApplyUpstreamUserAgent(req2)
@@ -43,12 +43,12 @@ func TestUpstreamUserAgent(t *testing.T) {
 
 // TestApplyUpstreamUserAgentOverwrite 验证覆盖既有头（Go 默认 UA 场景）。
 func TestApplyUpstreamUserAgentOverwrite(t *testing.T) {
-	SetUpstreamUserAgent("pi/1.5.2 (linux; node/v22.22.1; x64)")
+	SetUpstreamUserAgent("pi/1.5.2 (linux; node/v24.21.0; x64)")
 	t.Cleanup(func() { SetUpstreamUserAgent("") })
 	req := httptest.NewRequest(http.MethodPost, "http://upstream/v1/chat/completions", nil)
 	req.Header.Set("User-Agent", "Go-http-client/1.1")
 	ApplyUpstreamUserAgent(req)
-	if got := req.Header.Get("User-Agent"); got != "pi/1.5.2 (linux; node/v22.22.1; x64)" {
+	if got := req.Header.Get("User-Agent"); got != "pi/1.5.2 (linux; node/v24.21.0; x64)" {
 		t.Fatalf("应覆盖默认 UA，got %q", got)
 	}
 }

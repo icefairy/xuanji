@@ -58,14 +58,14 @@ var Default = map[string]string{
 	"X-Stainless-OS":              "Linux",
 	"X-Stainless-Arch":            "x64",
 	"X-Stainless-Runtime":         "node",
-	"X-Stainless-Runtime-Version": "v22.22.1",
+	"X-Stainless-Runtime-Version": "v24.21.0",
 	"accept-language":             "*",
 	"sec-fetch-mode":              "cors",
 }
 
 // UserAgent 是 pi 的真实 User-Agent 形态（固定值）。
 // 与 pi 发行包的 getPiUserAgent 模板一致：pi/<version> (<platform>; node/<nodeVer>; <arch>)
-const UserAgent = "pi/1.5.2 (linux; node/v22.22.1; x64)"
+const UserAgent = "pi/1.5.2 (linux; node/v24.21.0; x64)"
 
 // AcceptEncoding 是 pi 实际发送的值；仅在开启 gzip 透明解压时使用。
 const AcceptEncoding = "gzip, deflate"

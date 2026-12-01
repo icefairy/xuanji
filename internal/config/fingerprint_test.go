@@ -45,7 +45,7 @@ func TestPiDefaultHeadersValues(t *testing.T) {
 		"X-Stainless-OS":              "Linux",
 		"X-Stainless-Arch":            "x64",
 		"X-Stainless-Runtime":         "node",
-		"X-Stainless-Runtime-Version": "v22.22.1",
+		"X-Stainless-Runtime-Version": "v24.21.0",
 		"X-Stainless-Retry-Count":     "0",
 		"X-Stainless-Timeout":         "300",
 		"X-Stainless-Package-Version": "6.40.0",
@@ -58,7 +58,7 @@ func TestPiDefaultHeadersValues(t *testing.T) {
 			t.Errorf("piheaders.Default[%q] = %q, 期望 %q", k, got, want)
 		}
 	}
-	if piheaders.UserAgent != "pi/1.5.2 (linux; node/v22.22.1; x64)" {
+	if piheaders.UserAgent != "pi/1.5.2 (linux; node/v24.21.0; x64)" {
 		t.Errorf("UserAgent = %q, 期望 pi 1.5.2 形态", piheaders.UserAgent)
 	}
 	if DefaultUpstreamUserAgent != piheaders.UserAgent {
